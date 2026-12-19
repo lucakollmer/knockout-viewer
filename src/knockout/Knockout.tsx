@@ -39,12 +39,20 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
   const [restart, setRestart] = useState(0);
   const [furthest, setFurthest] = useState(0);
   const worker = useRef<Worker | null>(null);
+  const pendingDrag = useRef<number | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
   const step = state?.step ?? 0;
+  const timelineStep = drag ?? step;
   const terminal = Boolean(state?.frame.terminal);
+  const clearDrag = useCallback(() => {
+    pendingDrag.current = null;
+    setDrag(null);
+  }, []);
 
   useEffect(() => {
     const w = new Worker(new URL('../workers/knockout.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
+    clearDrag();
     setState(null);
     setLines([]);
     setFurthest(0);
@@ -53,6 +61,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
     setError('');
     const fail = (message: string) => {
       if (worker.current !== w) return;
+      clearDrag();
       setError(message);
       setPlaying(false);
       setBusy(false);
@@ -66,6 +75,14 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
         setReference(data.reference);
       }
       if (data.type === 'state') {
+        // A long drag can outrun the worker. Keep the thumb under the
+        // pointer and request only the most recent outstanding position.
+        const target = pendingDrag.current;
+        if (target !== null && target !== data.state.step) {
+          w.postMessage({ type: 'seek', step: target } satisfies Command);
+          return;
+        }
+        clearDrag();
         setState(data.state);
         setFurthest(last => Math.max(last, data.state.step));
         setBusy(false);
@@ -74,7 +91,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
     };
     w.postMessage({ type: 'start', config: { input: group, algorithm, schedule } } satisfies Command);
     return () => { w.terminate(); worker.current = null; };
-  }, [group, algorithm, schedule, restart]);
+  }, [group, algorithm, schedule, restart, clearDrag]);
 
   const seek = useCallback((target: number, auto = false) => {
     if (!worker.current) return;
@@ -82,6 +99,13 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
     setBusy(true);
     worker.current.postMessage({ type: 'seek', step: target } satisfies Command);
   }, []);
+
+  const scrub = (target: number) => {
+    const starting = pendingDrag.current === null;
+    pendingDrag.current = target;
+    setDrag(target);
+    if (starting) seek(target);
+  };
 
   useEffect(() => {
     if (!active) { setPlaying(false); return; }
@@ -97,6 +121,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
   }, [busy]);
 
   const cancel = () => {
+    clearDrag();
     worker.current?.terminate();
     worker.current = null;
     setPlaying(false);
@@ -107,7 +132,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
   return (
     <Box sx={{ containerType: 'inline-size', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
       <Box sx={{ ...horizontal, ...divider, justifyContent: 'space-between', px: 1.5, py: 1.25 }}>
-        <Box sx={{ ...horizontal, flex: '1 1 390px',
+        <Box sx={{ ...horizontal, flex: '1 1 390px', maxWidth: 450,
           '@container (max-width: 428px)': { '& .MuiFormControl-root': { flexBasis: '100%', maxWidth: 'none' } } }}>
           <TextField select size="small" label="Algorithm" value={algorithm} sx={{ flex: '1 1 216px', maxWidth: 246 }}
             slotProps={{ select: { native: true } }}
@@ -126,18 +151,33 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             {schedules(algorithm).map(value => <option value={value} key={value}>{orders[value]}</option>)}
           </TextField>
         </Box>
-        <Box sx={{ ...horizontal, gap: 0.5, '& button': { minWidth: 0, minHeight: 36, px: 1 } }}>
-          <Button size="small" disabled={!step || busy || !!error} onClick={() => seek(0)}>Reset</Button>
-          <Button size="small" variant="outlined" aria-label="Previous step" disabled={!step || busy || !!error}
-            onClick={() => seek(step - 1)}>Back</Button>
-          <Button size="small" variant="contained" disableElevation disabled={!state || (!!error || (busy && !playing)) || (terminal && !step)}
-            onClick={() => {
-              if (terminal) seek(0, true);
-              setPlaying(!playing);
-            }}>{playing ? 'Pause' : 'Play'}</Button>
-          <Button size="small" variant="outlined" aria-label="Next step" disabled={terminal || busy || !!error}
-            onClick={() => seek(step + 1)}>Next</Button>
-          <Button size="small" disabled={terminal || busy || !!error} onClick={() => seek(Infinity)}>End</Button>
+        <Box role="group" aria-label="Playback" sx={{ ...horizontal, flex: '1 1 526px', minWidth: 0, columnGap: 2 }}>
+          <Box sx={{ ...horizontal, gap: 0.5, '& button': { minWidth: 0, minHeight: 36, px: 1 },
+            '@container (max-width: 368px)': { gap: 0.25, '& button': { px: 0.65 } } }}>
+            <Button size="small" disabled={!step || busy || !!error} onClick={() => seek(0)}>Reset</Button>
+            <Button size="small" variant="outlined" aria-label="Previous step" disabled={!step || busy || !!error}
+              onClick={() => seek(step - 1)}>Back</Button>
+            <Button size="small" variant="contained" disableElevation sx={{ width: 65 }} disabled={!state || (!!error || (busy && !playing)) || (terminal && !step)}
+              onClick={() => {
+                if (terminal) seek(0, true);
+                setPlaying(!playing);
+              }}>{playing ? 'Pause' : 'Play'}</Button>
+            <Button size="small" variant="outlined" aria-label="Next step" disabled={terminal || busy || !!error}
+              onClick={() => seek(step + 1)}>Next</Button>
+            <Button size="small" disabled={terminal || busy || !!error} onClick={() => seek(Infinity)}>End</Button>
+          </Box>
+          <Box sx={{ flex: '1 1 200px', minWidth: 0, maxWidth: 620 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, whiteSpace: 'nowrap' }}>
+              <Typography variant="caption" color="text.secondary">Revisit steps</Typography>
+              <Typography variant="caption">{stepLabel(timelineStep)} / {stepLabel(furthest)}</Typography>
+            </Box>
+            <Box component="input" type="range" min={0} max={furthest} value={timelineStep}
+              aria-label="Revisit calculated steps" aria-valuetext={stepLabel(timelineStep)}
+              disabled={!furthest || (busy && drag === null) || !!error}
+              onChange={e => scrub(Number(e.target.value))}
+              sx={{ display: 'block', width: '100%', height: 24, m: 0, accentColor: 'primary.main',
+                cursor: 'pointer', '&:disabled': { cursor: 'default' } }} />
+          </Box>
         </Box>
       </Box>
       {busy && showProgress && <Box sx={{ ...horizontal, px: 1.5 }}>
@@ -170,7 +210,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
           </Box>
           {state.frame.comparison && <Box sx={{ pl: 1, borderLeft: 2, borderColor: 'primary.main' }}>
             <Typography variant="caption" sx={{ fontWeight: 600 }}>Compared at this step</Typography>
-            <SharedPowers {...state.frame.comparison} lines={byId} outside={state.frame.kind === 'exchange'} />
+            <SharedPowers {...state.frame.comparison} lines={byId} group={group} outside={state.frame.kind === 'exchange'} />
           </Box>}
           <Typography variant="body2">{state.frame.detail}</Typography>
           {state.frame.changes && <Box sx={{ border: 1, borderRadius: 1, borderColor: 'divider' }}>
@@ -188,17 +228,10 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             <Typography variant="caption" sx={{ fontWeight: 600 }}>Pairs at this step</Typography>
             {state.frame.fresh.length ? state.frame.fresh.map(p =>
               <Box key={p.pair.join()} sx={{ py: 0.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
-                <PairDetails record={p} lines={byId}
+                <PairDetails record={p} lines={byId} group={group}
                   showPowers={p.pair.join() !== state.frame.comparison?.pair.join()} />
               </Box>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
           </Box>
-          {furthest > 0 && <Box sx={{ ...horizontal }}>
-            <Typography variant="caption" color="text.secondary">Revisit steps</Typography>
-            <input aria-label="Revisit calculated steps" aria-valuetext={stepLabel(step)} type="range" min={0} max={furthest} value={step}
-              disabled={busy || !!error} style={{ minWidth: 70, flex: 1, cursor: 'pointer' }}
-              onChange={e => seek(Number(e.target.value))} />
-            <Typography variant="caption">{stepLabel(step)} / {stepLabel(furthest)}</Typography>
-          </Box>}
           <Typography variant="caption" color="text.secondary">
             {algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
           </Typography>
@@ -214,7 +247,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             {historyOpen && state.ledger.map((p, index) => <Box key={index} sx={{ ...horizontal, ...divider, py: 0.5 }}>
               <Button size="small" disabled={busy || !!error} sx={{ minWidth: 90, textTransform: 'none' }}
                 onClick={() => seek(p.step)}>{stepLabel(p.step)}</Button>
-              <PairDetails record={p} lines={byId} showPowers />
+              <PairDetails record={p} lines={byId} group={group} showPowers />
             </Box>)}
           </Box>
         </details>

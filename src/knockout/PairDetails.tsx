@@ -1,13 +1,14 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
+import type { Input } from './fans';
 import type { PlottedPair } from './plot';
 import type { Line } from './run';
 
 const variables = 'CDE';
 type Lines = Map<string, Line>;
 
-export function SharedPowers({ pair, lines, upper, outside = false }: {
-  pair: string[]; lines: Lines; upper?: string | null; outside?: boolean;
+export function SharedPowers({ pair, lines, group, upper, outside = false }: {
+  pair: string[]; lines: Lines; group: Input; upper?: string | null; outside?: boolean;
 }) {
   const [a, b] = pair.map(id => lines.get(id));
   // The dissertation reference can meet a boundary endpoint with no binomial.
@@ -17,6 +18,8 @@ export function SharedPowers({ pair, lines, upper, outside = false }: {
   const h = 3 - a.vertex - b.vertex;
   const power = (line: Line, index: number) => <>{variables[index]}{line.powers[index] !== '1' &&
     <sup>{line.powers[index]}</sup>}</>;
+  const weights = [group.a, group.b, group.c];
+  const cost = (line: Line, i: number) => (line.powers[i] === '1' ? '' : line.powers[i]) + 'xyz'[i];
   const term = (line: Line, index: number) => index === h
     ? <Box component="strong" sx={{ color: 'primary.main' }}>{power(line, index)}</Box>
     : power(line, index);
@@ -27,10 +30,28 @@ export function SharedPowers({ pair, lines, upper, outside = false }: {
           <strong>{line.id}</strong> &nbsp;{term(line, (line.vertex + 1) % 3)} = {term(line, (line.vertex + 2) % 3)}
         </span>)}
       </Box>
-      <Box sx={{ color: 'text.secondary' }}>
-        Shared {variables[h]} powers · {power(a, h)} and {power(b, h)}
-        {upper === null && ' · no upper bound'}
-        {upper != null && (' · ' + (outside ? 'larger exponent reaches or exceeds ' : 'both exponents below ') + upper)}
+      <Box component="details">
+        <Box component="summary" sx={{ color: 'primary.main', cursor: 'pointer', py: 0.25 }}>
+          Shared {variables[h]} powers · {power(a, h)} and {power(b, h)}
+          {upper === null && ' · no upper bound'}
+          {upper != null && (' · ' + (outside ? 'larger exponent reaches or exceeds ' : 'both exponents below ') + upper)}
+        </Box>
+        <Box sx={{ color: 'text.secondary', pb: 0.5 }}>
+          Both relations contain {variables[h]}. Its exponents are {a.powers[h]} in {a.id} and {b.powers[h]} in {b.id}.
+          {' '}These stay fixed as strengths change.
+          <Box sx={{ my: 0.5 }}>
+            Each equality marks a tie in cost between monomials of the same group character.
+            Let x, y and z be the costs of C, D and E.
+          </Box>
+          {[a, b].map(line => {
+            const i = (line.vertex + 1) % 3, j = (line.vertex + 2) % 3;
+            const residue = BigInt(line.powers[i]) * BigInt(weights[i]) % BigInt(group.r);
+            return <div key={line.id}>
+              <strong>{line.id}</strong> · {cost(line, i)} = {cost(line, j)}
+              <div>{line.powers[i]} × {weights[i]} ≡ {line.powers[j]} × {weights[j]} ≡ {String(residue)} (mod {group.r})</div>
+            </div>;
+          })}
+        </Box>
       </Box>
     </Box>
   );
@@ -75,15 +96,15 @@ function AgeCalculation({ record }: { record: PlottedPair }) {
   );
 }
 
-export function PairDetails({ record, lines, showPowers }: {
-  record: PlottedPair; lines: Lines; showPowers: boolean;
+export function PairDetails({ record, lines, group, showPowers }: {
+  record: PlottedPair; lines: Lines; group: Input; showPowers: boolean;
 }) {
   return (
     <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
         {record.pair.join(' / ')} · ({record.point.join(', ')}) · age {record.age}
       </Typography>
-      {showPowers && <SharedPowers pair={record.pair} lines={lines} />}
+      {showPowers && <SharedPowers pair={record.pair} lines={lines} group={group} />}
       <AgeCalculation record={record} />
     </Box>
   );

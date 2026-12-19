@@ -141,6 +141,34 @@ describe('Knockout playback', () => {
     }
   });
 
+  it('distinguishes the compared powers from the pair uncovered by a cut', () => {
+    const live = run([10, 3, 1, 1, 2, 1, 3]);
+    const powers = new Map(live.diagram().map(line => [line.id, line.powers]));
+    const move = live.seek(1).frame;
+    expect(move.comparison?.pair).toEqual(['E1', 'C1']);
+    expect(powers.get('E1')).toEqual(['1', '2', '0']);
+    expect(powers.get('C1')).toEqual(['0', '3', '1']);
+    expect(move.fresh[0].pair).toEqual(['C2', 'E1']);
+    expect(powers.get('C2')).toEqual(['0', '2', '4']);
+    expect(displayPoint(move.fresh[0], live.config.input)).toEqual(['8', '4', '2']);
+  });
+
+  it('separates pair discovery from actual contractions on the order-39 example', () => {
+    const input = [39, 3, 1, 1, 1, 4, 32];
+    for (const order of ['first', 'last'] as const) {
+      const current = run(input, 'BPG1', order), reference = run(input, 'Old', order);
+      const points = (live: LiveRun) => new Set(live.seek(Infinity).ledger.map(p =>
+        displayPoint(p, live.config.input).join() + '@' + p.age));
+      const bpg = current.seek(Infinity), old = reference.seek(Infinity);
+      expect(bpg.cuts).toBe(10);
+      expect(bpg.history).toEqual(old.history);
+      expect(bpg.ledger).toHaveLength(11);
+      expect(old.ledger).toHaveLength(10);
+      expect(points(current)).toEqual(points(reference));
+      expect(points(current).size).toBe(7);
+    }
+  });
+
   it('isolates the BPG1 schedule discrepancy on 1/5(1^4,2,4) using the independent A-set construction', () => {
     const input = [5, 4, 1, 1, 1, 2, 4];
     const first = run(input), last = run(input, 'BPG1', 'last');
