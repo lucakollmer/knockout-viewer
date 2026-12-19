@@ -6,7 +6,10 @@ import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import AsetsLegacyViewer from './AsetsLegacyViewer';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import AsetsLegacyViewer, { type ViewerMode } from './AsetsLegacyViewer';
+import Knockout from './knockout/Knockout';
 import { makeLegacyViewerData } from './asetsLegacyAdapter';
 import type { DownsetRecord, FamilyTransformCertificate } from './asetsCore';
 import type { GroupRow } from './groupMath';
@@ -21,6 +24,7 @@ type PanelPhase = 'idle' | 'cache' | 'context' | 'compute' | 'finalize' | 'compl
 
 type PanelState = {
   phase: PanelPhase;
+  groupId: string | null;
   familyKey: AsetsFamilyKey | null;
   emittedRecords: number;
   header: AsetsFamilyHeader | null;
@@ -32,6 +36,7 @@ type PanelState = {
 
 const EMPTY_STATE: PanelState = {
   phase: 'idle',
+  groupId: null,
   familyKey: null,
   emittedRecords: 0,
   header: null,
@@ -143,7 +148,7 @@ function useAsetsFamily(selected: GroupRow | null) {
 
     if (busyRef.current) worker = replaceWorker();
     busyRef.current = true;
-    setState({ ...EMPTY_STATE, phase: 'cache' });
+    setState({ ...EMPTY_STATE, groupId: selected.id, phase: 'cache' });
     const request: AsetsWorkerRequest = {
       type: 'compute',
       requestId,
@@ -166,7 +171,29 @@ function useAsetsFamily(selected: GroupRow | null) {
 }
 
 export default function AsetsPanel({ selected }: { selected: GroupRow | null }) {
-  const { state, cancel } = useAsetsFamily(selected);
+  const [mode, setMode] = useState<ViewerMode | 'knockout'>(() =>
+    new URLSearchParams(location.search).get('view') === 'knockout' ? 'knockout' : 'projection');
+  const knockout = mode === 'knockout';
+  // Keep the current interactive calculation in place while inspecting
+  // the same group's other views. A change of group disposes that worker.
+  const [opened, setOpened] = useState<string>();
+  useEffect(() => {
+    if (knockout) setOpened(selected?.id);
+    else if (opened !== selected?.id) setOpened(undefined);
+  }, [selected?.id, knockout, opened]);
+  const { state, cancel } = useAsetsFamily(knockout ? null : selected);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (knockout) {
+      url.searchParams.set('view', 'knockout');
+      if (selected) url.searchParams.set('group', selected.id);
+      else url.searchParams.delete('group');
+    } else if (url.searchParams.get('view') === 'knockout') {
+      url.searchParams.delete('view');
+      url.searchParams.delete('group');
+    }
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }, [knockout, selected?.id]);
   const running = ['cache', 'context', 'compute', 'finalize', 'cancelling'].includes(state.phase);
   const header = state.header;
   const performanceData = header?.performance;
@@ -193,10 +220,10 @@ export default function AsetsPanel({ selected }: { selected: GroupRow | null }) 
     return () => window.clearInterval(interval);
   }, [running, state.phase, selected?.id]);
   const viewerData = useMemo(() => {
-    if (!selected || state.phase !== 'complete' || !header || !state.certificate) return null;
+    if (knockout || !selected || state.groupId !== selected.id || state.phase !== 'complete' || !header || !state.certificate) return null;
     if (state.records.length !== header.downsetTotal) return null;
     return makeLegacyViewerData(selected, state.records, state.certificate);
-  }, [selected, state.phase, state.records, state.certificate, header]);
+  }, [knockout, selected, state.groupId, state.phase, state.records, state.certificate, header]);
 
   let summary = selected ? phaseLabel(state.phase) : 'select a group';
   if (state.phase === 'complete' && header) {
@@ -214,16 +241,31 @@ export default function AsetsPanel({ selected }: { selected: GroupRow | null }) 
   return (
     <Paper variant="outlined" sx={{ minWidth: 0, overflow: 'hidden' }}>
       <Box sx={{ px: 1.5, py: 0.9, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Asets</Typography>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{knockout ? 'Knockout' : 'Asets'}</Typography>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>{summary}</Typography>
-          {running ? <Button size="small" variant="text" onClick={cancel}>Cancel</Button> : null}
+          <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{knockout ? (selected ? 'Step Two · calculated locally' : 'select a group') : summary}</Typography>
+          {!knockout && running ? <Button size="small" variant="text" onClick={cancel}>Cancel</Button> : null}
         </Stack>
       </Box>
-      {running || loadingViewer ? <LinearProgress /> : null}
-      {state.error ? <Alert severity="error" sx={{ borderRadius: 0 }}>{state.error}</Alert> : null}
-      {state.phase === 'cancelled' ? <Alert severity="info" sx={{ borderRadius: 0 }}>Aset computation cancelled.</Alert> : null}
-      {viewerData ? <AsetsLegacyViewer data={viewerData} /> : null}
+      <Tabs value={mode} onChange={(_, next: ViewerMode | 'knockout') => setMode(next)}
+        variant="fullWidth" aria-label="Viewer mode"
+        sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 40,
+          '& .MuiTab-root': { minWidth: 0, py: 0.5, px: 0.25, minHeight: 42, fontSize: { xs: '0.72rem', sm: '0.875rem' } } }}>
+        <Tab value="projection" label="2D" />
+        <Tab value="raw" label="3D" />
+        <Tab value="monomial" label="Downset" />
+        <Tab value="knockout" label="Knockout" />
+      </Tabs>
+      {!selected ? <Typography sx={{ p: 2 }} color="text.secondary" variant="body2">
+        Choose a group in the navigator or use Direct selection.
+      </Typography> : mode === 'knockout' ? null : <>
+        {running || loadingViewer ? <LinearProgress /> : null}
+        {state.error ? <Alert severity="error" sx={{ borderRadius: 0 }}>{state.error}</Alert> : null}
+        {state.phase === 'cancelled' ? <Alert severity="info" sx={{ borderRadius: 0 }}>Aset computation cancelled.</Alert> : null}
+        {viewerData ? <AsetsLegacyViewer mode={mode} data={viewerData} /> : null}
+      </>}
+      {selected && (knockout || opened === selected.id) &&
+        <Box hidden={!knockout}><Knockout key={selected.id} group={selected} active={knockout} /></Box>}
     </Paper>
   );
 }

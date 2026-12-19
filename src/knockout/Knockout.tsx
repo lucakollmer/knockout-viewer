@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import LinearProgress from '@mui/material/LinearProgress';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import type { GroupRow } from '../groupMath';
+import Diagram from './Diagram';
+import { type Algorithm, type Schedule, schedules } from './schedule';
+import type { Command, Line, Reply, State } from './run';
+
+const orders: Record<Schedule, string> = {
+  first: 'First', last: 'Last', power: 'Largest power', 'round-robin': 'Round robin', 'random:713': 'Random · seed 713',
+};
+const horizontal = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 } as const;
+const divider = { borderBottom: 1, borderColor: 'divider' } as const;
+
+function count(n: number, label: string) { return n + ' ' + label + (n === 1 ? '' : 's'); }
+
+export default function Knockout({ group, active }: { group: GroupRow; active: boolean }) {
+  const [algorithm, setAlgorithm] = useState<Algorithm>('BPG1');
+  const [schedule, setSchedule] = useState<Schedule>('first');
+  const [lines, setLines] = useState<Line[]>([]);
+  const [reference, setReference] = useState(false);
+  const [state, setState] = useState<State | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [showProgress, setShowProgress] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState('');
+  const [restart, setRestart] = useState(0);
+  const [furthest, setFurthest] = useState(0);
+  const worker = useRef<Worker | null>(null);
+  const step = state?.step ?? 0;
+  const terminal = Boolean(state?.frame.terminal);
+
+  useEffect(() => {
+    const w = new Worker(new URL('../workers/knockout.worker.ts', import.meta.url), { type: 'module' });
+    worker.current = w;
+    setState(null);
+    setLines([]);
+    setFurthest(0);
+    setPlaying(false);
+    setBusy(true);
+    setError('');
+    const fail = (message: string) => {
+      if (worker.current !== w) return;
+      setError(message);
+      setPlaying(false);
+      setBusy(false);
+    };
+    w.onerror = event => fail(event.message || 'The Knockout worker could not start.');
+    w.onmessage = ({ data }: MessageEvent<Reply>) => {
+      if (worker.current !== w) return;
+      if (data.type === 'error') fail(data.error);
+      if (data.type === 'diagram') {
+        setLines(data.lines);
+        setReference(data.reference);
+      }
+      if (data.type === 'state') {
+        setState(data.state);
+        setFurthest(last => Math.max(last, data.state.step));
+        setBusy(false);
+        if (data.state.frame.terminal) setPlaying(false);
+      }
+    };
+    w.postMessage({ type: 'start', config: { input: group, algorithm, schedule } } satisfies Command);
+    return () => { w.terminate(); worker.current = null; };
+  }, [group, algorithm, schedule, restart]);
+
+  const seek = useCallback((target: number, auto = false) => {
+    if (!worker.current) return;
+    if (!auto) setPlaying(false);
+    setBusy(true);
+    worker.current.postMessage({ type: 'seek', step: target } satisfies Command);
+  }, []);
+
+  useEffect(() => {
+    if (!active) { setPlaying(false); return; }
+    if (!playing || busy || terminal) return;
+    const timer = window.setTimeout(() => seek(step + 1, true), 1050);
+    return () => window.clearTimeout(timer);
+  }, [active, playing, busy, terminal, step, seek]);
+
+  useEffect(() => {
+    if (!busy) { setShowProgress(false); return; }
+    const timer = window.setTimeout(() => setShowProgress(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+
+  const cancel = () => {
+    worker.current?.terminate();
+    worker.current = null;
+    setPlaying(false);
+    setBusy(false);
+    setError('Calculation stopped.');
+  };
+
+  return (
+    <Box sx={{ containerType: 'inline-size', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
+      <Box sx={{ ...horizontal, ...divider, justifyContent: 'space-between', px: 1.5, py: 1.25 }}>
+        <Box sx={{ ...horizontal, flex: '1 1 390px',
+          '@container (max-width: 428px)': { '& .MuiFormControl-root': { flexBasis: '100%', maxWidth: 'none' } } }}>
+          <TextField select size="small" label="Algorithm" value={algorithm} sx={{ flex: '1 1 216px', maxWidth: 246 }}
+            slotProps={{ select: { native: true } }}
+            onChange={event => {
+              const next = event.target.value as Algorithm;
+              setAlgorithm(next);
+              if (!schedules(next).includes(schedule)) setSchedule('first');
+            }}>
+            <option value="BPG1">BPG1 · Boundary guard</option>
+            <option value="SG1">SG1 · Earlier guard</option>
+            <option value="SPK1">SPK1 · Shared power</option>
+            {reference && <option value="Old">Dissertation reference</option>}
+          </TextField>
+          <TextField select size="small" label="Schedule" value={schedule} sx={{ flex: '1 1 166px', maxWidth: 180 }}
+            slotProps={{ select: { native: true } }} onChange={e => setSchedule(e.target.value as Schedule)}>
+            {schedules(algorithm).map(value => <option value={value} key={value}>{orders[value]}</option>)}
+          </TextField>
+        </Box>
+        <Box sx={{ ...horizontal, gap: 0.5, '& button': { minWidth: 0, minHeight: 36, px: 1 } }}>
+          <Button size="small" disabled={!step || busy || !!error} onClick={() => seek(0)}>Reset</Button>
+          <Button size="small" variant="outlined" aria-label="Previous step" disabled={!step || busy || !!error}
+            onClick={() => seek(step - 1)}>Back</Button>
+          <Button size="small" variant="contained" disableElevation disabled={!state || (!!error || (busy && !playing)) || (terminal && !step)}
+            onClick={() => {
+              if (terminal) seek(0, true);
+              setPlaying(!playing);
+            }}>{playing ? 'Pause' : 'Play'}</Button>
+          <Button size="small" variant="outlined" aria-label="Next step" disabled={terminal || busy || !!error}
+            onClick={() => seek(step + 1)}>Next</Button>
+          <Button size="small" disabled={terminal || busy || !!error} onClick={() => seek(Infinity)}>End</Button>
+        </Box>
+      </Box>
+      {busy && showProgress && <Box sx={{ ...horizontal, px: 1.5 }}>
+        <Typography variant="caption">{state ? 'Calculating steps…' : 'Building fans…'}</Typography>
+        <LinearProgress sx={{ flex: 1 }} />
+        <Button size="small" onClick={cancel}>Stop</Button>
+      </Box>}
+      {error && <Alert severity="warning" action={<Button onClick={() => setRestart(v => v + 1)}>Restart</Button>}>{error}</Alert>}
+      {state && <Box sx={{
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)',
+        '@container (min-width: 720px)': { gridTemplateColumns: 'minmax(0, 1.55fr) minmax(292px, 1fr)' },
+      }}>
+        <Diagram group={group} lines={lines} state={state} />
+        <Stack spacing={1.25} sx={{ minWidth: 0, px: 1.5, py: 1.25,
+          borderTop: 1, borderColor: 'divider', overflowWrap: 'anywhere',
+          '@container (min-width: 720px)': { borderTop: 0, borderLeft: 1, borderColor: 'divider' },
+        }}>
+          <Box>
+            <Box sx={{ ...horizontal, justifyContent: 'space-between' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }} aria-live="polite">
+                Step {step} · {state.frame.title}
+              </Typography>
+              {terminal && <Typography variant="caption" color="text.secondary">
+                {step ? 'Final state' : 'No eligible moves'}
+              </Typography>}
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              {count(state.cuts, algorithm === 'SPK1' ? 'cancellation' : 'cut')} · {count(state.ledger.length, 'pair')} · {count(new Set(state.ledger.map(p => p.point.join())).size, 'distinct point')}
+            </Typography>
+          </Box>
+          <Typography variant="body2">{state.frame.detail}</Typography>
+          {state.frame.changes && <Box sx={{ border: 1, borderRadius: 1, borderColor: 'divider' }}>
+            {state.frame.changes.map(row => <Box key={row.name} sx={{ ...horizontal, gap: 0.5, justifyContent: 'space-between', px: 1, py: 0.6,
+              '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.name}</Typography>
+              <Typography variant="body2">{row.before} − {row.loss} = <strong>{row.after}</strong></Typography>
+            </Box>)}
+          </Box>}
+          {state.frame.choices && <Typography variant="caption" color="text.secondary">
+            Eligible pivots · {state.frame.choices.join(', ')}
+          </Typography>}
+          {state.frame.blocked?.map(note => <Typography key={note} variant="body2">{note}</Typography>)}
+          <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, px: 1, py: 0.75 }}>
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>Pairs at this step</Typography>
+            {state.frame.fresh.length ? state.frame.fresh.map(p =>
+              <Typography key={p.pair.join()} variant="body2">
+                {p.pair.join(' / ')} · ({p.point.join(', ')}) · age {p.age}
+              </Typography>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
+          </Box>
+          {furthest > 0 && <Box sx={{ ...horizontal }}>
+            <Typography variant="caption" color="text.secondary">Revisit steps</Typography>
+            <input aria-label="Revisit calculated steps" type="range" min={0} max={furthest} value={step}
+              disabled={busy || !!error} style={{ minWidth: 70, flex: 1, cursor: 'pointer' }}
+              onChange={e => seek(Number(e.target.value))} />
+            <Typography variant="caption">{step} / {furthest}</Typography>
+          </Box>}
+          <Typography variant="caption" color="text.secondary">
+            {algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
+          </Typography>
+        </Stack>
+      </Box>}
+      {state && <Box sx={{ '& details': { borderTop: 1, borderColor: 'divider' },
+        '& summary': { px: 1.5, py: 1.25, typography: 'body2', fontWeight: 600, cursor: 'pointer' } }}>
+        <details>
+          <summary>Current strengths ({state.frame.strengths.length})</summary>
+          <Box sx={{ ...horizontal, px: 1.5, pb: 1.5 }}>
+            {state.frame.strengths.map(([id, value]) => <Typography key={id} component="span" variant="body2"
+              sx={{ p: 0.75, border: 1, borderColor: 'divider', borderRadius: 1, overflowWrap: 'anywhere',
+                bgcolor: state.frame.focus.includes(id) ? 'action.selected' : 'background.paper' }}>
+              <strong>{id}</strong> · {value}
+            </Typography>)}
+          </Box>
+        </details>
+        <details>
+          <summary>Pair history ({state.ledger.length})</summary>
+          <Box sx={{ px: 1.5, pb: 1, maxHeight: 310, overflowY: 'auto' }}>
+            {state.ledger.length === 0 && <Typography variant="body2">No pairs yet.</Typography>}
+            {state.ledger.map((p, index) => <Box key={index} sx={{ ...horizontal, ...divider, py: 0.5 }}>
+              <Button size="small" disabled={busy || !!error} onClick={() => seek(p.step)}>Step {p.step}</Button>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                {p.pair.join(' / ')} · ({p.point.join(', ')}) · age {p.age}
+              </Typography>
+            </Box>)}
+          </Box>
+        </details>
+      </Box>}
+    </Box>
+  );
+}

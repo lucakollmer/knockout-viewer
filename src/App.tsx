@@ -12,7 +12,7 @@ export default function App() {
     <Box
       sx={{
         minHeight: '100dvh',
-        overflowX: 'hidden',
+        overflowX: 'clip',
         '& main > .MuiBox-root:first-child': {
           gap: 0,
           border: 1,
@@ -26,19 +26,19 @@ export default function App() {
           borderRadius: 0,
           boxShadow: 'none',
         },
-        '& main > .MuiBox-root:first-child > .MuiPaper-root + .MuiPaper-root': {
+        '& main:not([data-compact]) > .MuiBox-root:first-child > .MuiPaper-root + .MuiPaper-root': {
           borderTop: 1,
           borderColor: 'divider',
         },
         '@media (min-width: 1200px)': {
-          '& main > .MuiBox-root:first-child > .MuiPaper-root + .MuiPaper-root': {
+          '& main:not([data-compact]) > .MuiBox-root:first-child > .MuiPaper-root + .MuiPaper-root': {
             borderTop: 0,
             borderLeft: 1,
             borderColor: 'divider',
           },
         },
         '@media (min-width: 1536px)': {
-          '& main': {
+          '& main:not([data-compact])': {
             display: 'grid',
             gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
             alignItems: 'start',

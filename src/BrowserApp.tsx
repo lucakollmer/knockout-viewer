@@ -12,7 +12,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AsetsPanel from './AsetsPanel';
 import { emptyDirectValues, resolveDirectValues, type DirectField, type DirectValues } from './directInput';
-import { groupRow, type Group8, type GroupRow } from './groupMath';
+import { gcd, groupRow, type Group8, type GroupRow } from './groupMath';
 
 type NavigatorStatus = {
   computing: boolean;
@@ -336,12 +336,28 @@ function VirtualTable({ rows, selected, onSelect, onNeedMore }: {
   );
 }
 
+// A share link carries only the eight displayed group parameters. It never
+// contains a run or a lookup key for a precomputed example.
+function linkedGroup() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('view') !== 'knockout') return null;
+  const fields = params.get('group')?.split(':');
+  if (fields?.length !== 8 || fields.some(v => !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)))) return null;
+  const [d, r, n, m, k, a, b, c] = fields.map(Number);
+  if (r < 2 || Math.min(n, m, k) < 1 || n + m + k !== d || Math.max(a, b, c) >= r || gcd(r, a, b, c) !== 1) return null;
+  if ((BigInt(n) * BigInt(a) + BigInt(m) * BigInt(b) + BigInt(k) * BigInt(c)) % BigInt(r)) return null;
+  return groupRow([d, r, n, m, k, a, b, c]);
+}
+
 export default function BrowserApp() {
-  const [dimension, setDimension] = useState(3);
-  const [dimensionText, setDimensionText] = useState('3');
-  const [exactR, setExactR] = useState<number | undefined>();
-  const [modulusText, setModulusText] = useState('');
-  const [selected, setSelected] = useState<GroupRow | null>(null);
+  const [initial] = useState(linkedGroup);
+  const [compact, setCompact] = useState(Boolean(initial));
+  const [directOpen, setDirectOpen] = useState(false);
+  const [dimension, setDimension] = useState(initial?.d ?? 3);
+  const [dimensionText, setDimensionText] = useState(String(initial?.d ?? 3));
+  const [exactR, setExactR] = useState<number | undefined>(initial?.r);
+  const [modulusText, setModulusText] = useState(String(initial?.r ?? ''));
+  const [selected, setSelected] = useState<GroupRow | null>(initial);
   const [navigatorHeight, setNavigatorHeight] = useState<number | null>(null);
   const navigatorPaperRef = useRef<HTMLDivElement | null>(null);
   const { rows, status, requestMore } = useGroupNavigator(dimension, exactR);
@@ -420,12 +436,14 @@ export default function BrowserApp() {
     setExactR(row.r);
     setModulusText(String(row.r));
     setSelected(row);
+    setDirectOpen(false);
   };
 
   const selectedIndex = selected ? rows.findIndex((row) => row.id === selected.id) : -1;
   const selectOffset = (delta: number) => {
     if (!rows.length) return;
     const base = selectedIndex < 0 ? 0 : selectedIndex;
+    if (delta > 0 && base >= rows.length - 3) requestMore();
     setSelected(rows[Math.max(0, Math.min(rows.length - 1, base + delta))]);
   };
 
@@ -433,36 +451,45 @@ export default function BrowserApp() {
     <>
       <CssBaseline />
       <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-        <Box component="header" sx={{ px: { xs: 2, md: 3 }, py: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: 'background.paper',
+          px: { xs: 1.5, md: 2.5 }, py: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Stack direction="row" useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-            <Typography variant="h5" sx={{ fontWeight: 800 }}>Knockout group browser</Typography>
-            <Button component="a" href="/replay.html" target="_blank" rel="noopener noreferrer" variant="outlined" size="small">
-              Open Step Two replay
+            <Typography variant="h5" sx={{ fontWeight: 800, fontSize: { xs: '1.06rem', sm: '1.5rem' } }}>Knockout group browser</Typography>
+            <Button variant="outlined" size="small" sx={{ minHeight: 38 }} aria-expanded={!compact}
+              aria-controls="group-navigator" onClick={() => {
+                setDirectOpen(false);
+                setCompact(v => !v);
+                window.scrollTo({ top: 0 });
+              }}>
+              {compact ? 'Show navigator' : 'Hide navigator'}
             </Button>
           </Stack>
-          <Typography variant="body2" color="text.secondary">Canonical effective cyclic SL three-block presentations, generated locally as you navigate.</Typography>
+          {!compact && <Typography variant="body2" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>
+            Canonical effective cyclic SL three-block presentations, generated locally as you navigate.
+          </Typography>}
         </Box>
-        <Box component="main" sx={{ p: { xs: 1.5, md: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0 }}>
+        <Box component="main" data-compact={compact || undefined} sx={{ p: compact ? 1 : { xs: 1.5, md: 2.5 }, display: 'flex', flexDirection: 'column', gap: compact ? 1 : 2, minHeight: 0 }}>
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 390px' },
+              gridTemplateColumns: compact ? 'minmax(0, 1fr)' : { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 390px' },
               gap: 2,
               minHeight: 0,
               alignItems: 'start',
             }}
           >
             <Paper
+              id="group-navigator"
               ref={navigatorPaperRef}
               variant="outlined"
               sx={{
                 boxSizing: 'border-box',
-                height: { xs: 'auto', lg: 'clamp(360px, calc(100dvh - 150px), 720px)' },
-                minHeight: { xs: 560, lg: 360 },
+                height: { xs: 'clamp(300px, 59dvh, 530px)', lg: 'clamp(360px, calc(100dvh - 150px), 720px)' },
+                minHeight: { xs: 300, lg: 360 },
                 maxHeight: { lg: 1000 },
                 resize: { xs: 'none', lg: 'vertical' },
                 overflow: 'hidden',
-                display: 'flex',
+                display: compact ? 'none' : 'flex',
                 flexDirection: 'column',
               }}
             >
@@ -512,17 +539,16 @@ export default function BrowserApp() {
                 </Stack>
               </Box>
               {status.error ? <Alert severity="error">{status.error}</Alert> : null}
-              <VirtualTable rows={rows} selected={selected} onSelect={setSelected} onNeedMore={requestMore} />
+              <VirtualTable rows={rows} selected={selected} onSelect={setSelected} onNeedMore={() => { if (!compact) requestMore(); }} />
             </Paper>
 
             <Paper
               variant="outlined"
               sx={{
                 minHeight: 0,
-                height: { xs: 'auto', lg: navigatorHeight === null ? 'clamp(360px, calc(100dvh - 150px), 720px)' : `${navigatorHeight}px` },
-                overflowY: { lg: 'auto' },
-                overscrollBehavior: 'contain',
-                scrollbarGutter: 'stable',
+                height: compact ? 'auto' : { xs: 'auto', lg: navigatorHeight === null ? 'clamp(360px, calc(100dvh - 150px), 720px)' : `${navigatorHeight}px` },
+                overflowY: compact ? 'visible' : { lg: 'auto' },
+                scrollbarGutter: compact ? 'auto' : 'stable',
               }}
             >
               <Stack
@@ -540,7 +566,19 @@ export default function BrowserApp() {
                   },
                 }}
               >
-                <Card variant="outlined"><CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Box sx={{ display: compact ? 'flex' : 'none', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 1.5, py: 0.75 }}>
+                  <Box sx={{ flex: '1 1 auto', minWidth: 0, overflowX: 'auto' }}>
+                    {selected ? <GroupNotation row={selected} /> : <Typography variant="body2">Select a group</Typography>}
+                  </Box>
+                  {selected && <>
+                    <Button size="small" variant="outlined" disabled={selectedIndex <= 0} onClick={() => selectOffset(-1)}>Previous</Button>
+                    <Button size="small" variant="outlined" disabled={selectedIndex < 0 || selectedIndex >= rows.length - 1} onClick={() => selectOffset(1)}>Next</Button>
+                    <Button size="small" aria-expanded={directOpen} onClick={() => setDirectOpen(v => !v)}>
+                      {directOpen ? 'Close selection' : 'Direct selection'}
+                    </Button>
+                  </>}
+                </Box>
+                <Card variant="outlined" sx={{ display: compact ? 'none' : 'block' }}><CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Selected group</Typography>
                   {selected ? <Stack spacing={1} sx={{ mt: 0.75 }}>
                     <Paper variant="outlined" sx={{ p: 1, bgcolor: 'action.hover' }}><GroupNotation row={selected} /></Paper>
@@ -551,7 +589,10 @@ export default function BrowserApp() {
                   </Stack> : <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>Click a row or use direct selection.</Typography>}
                 </CardContent></Card>
 
-                <DirectSelector onOpen={openDirect} />
+                <Box sx={{ display: compact && selected && !directOpen ? 'none' : 'block', borderTop: 1, borderColor: 'divider',
+                  '& .MuiCard-root': { border: 0, borderRadius: 0 } }}>
+                  <DirectSelector onOpen={openDirect} />
+                </Box>
               </Stack>
             </Paper>
           </Box>

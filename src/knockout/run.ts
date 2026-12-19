@@ -1,0 +1,67 @@
+import { Fans, type Input } from './fans';
+import { guard, type Frame, type Proposal } from './guard';
+import { Old, SPK1, referenceAvailable } from './compare';
+import type { Algorithm, Schedule } from './schedule';
+
+export type Configuration = { input: Input; algorithm: Algorithm; schedule: Schedule };
+export type Command = { type: 'start'; config: Configuration } | { type: 'seek'; step: number };
+export type Line = { id: string; vertex: number; direction: string[] };
+export type State = {
+  step: number;
+  cuts: number;
+  frame: Frame;
+  ledger: (Proposal & { step: number })[];
+};
+export type Reply = { type: 'error'; error: string }
+  | { type: 'diagram'; lines: Line[]; reference: boolean }
+  | { type: 'state'; state: State };
+
+// At most one numerical state per selection. Reverse navigation rebuilds
+// the cycle deterministically, without an array of historical snapshots.
+export class LiveRun {
+  readonly fans: Fans;
+  readonly config: Configuration;
+  readonly reference: boolean;
+  private iterator: Generator<Frame>;
+  private state: State | undefined;
+
+  constructor(config: Configuration) {
+    this.config = config;
+    this.fans = new Fans(config.input);
+    this.reference = referenceAvailable(this.fans);
+    this.iterator = this.start();
+  }
+
+  private start() {
+    const { algorithm, schedule } = this.config;
+    if (algorithm === 'SPK1') return SPK1(this.fans, schedule);
+    if (algorithm === 'Old') return Old(this.fans, schedule);
+    return guard(this.fans, schedule, algorithm === 'BPG1');
+  }
+
+  diagram(): Line[] {
+    return this.fans.tokens.filter(t => t.vertex >= 0).map(t => ({
+      id: t.id, vertex: t.vertex, direction: this.fans.direction(t).map(String),
+    }));
+  }
+
+  seek(target: number): State {
+    if (this.state && this.state.step > target) {
+      this.iterator = this.start();
+      this.state = undefined;
+    }
+    while (!this.state || (this.state.step < target && !this.state.frame.terminal)) {
+      const result = this.iterator.next();
+      if (result.done) throw new Error('Missing final state.');
+      const frame = result.value;
+      const step: number = (this.state?.step ?? -1) + 1;
+      const ledger: State['ledger'] = this.state?.ledger ?? [];
+      for (const record of frame.fresh) ledger.push({ ...record, step });
+      const cuts: number = (this.state?.cuts ?? 0) + Number(frame.kind === 'cut' || frame.kind === 'cancel');
+      this.state = { step, cuts, frame, ledger };
+    }
+    // A worker message copies just the requested state. Do not retain frames
+    // visited en route to the requested position.
+    return { ...this.state, ledger: this.state.ledger.slice() };
+  }
+}

@@ -12,14 +12,13 @@ The current application provides:
 - IndexedDB caching of completed A-set families;
 - benchmark pages and a Cloudflare KV relay used for controlled browser performance validation.
 
-## Step Two replay
+## Live Knockout
 
-Open **Step Two replay** in the group browser or visit [the replay page](https://knockout.lucakollmer.com/replay.html). The standalone page in `public/replay.html` includes the 22 October 2026 development examples. Its data loads only when the replay is opened. Use **Save traces** to download the records as JSON.
+Select a row or use **Direct selection**, then open **Knockout** alongside **2D**, **3D** and **Downset**. [Try a group in the viewer](https://knockout.lucakollmer.com/?view=knockout&group=3%3A13%3A1%3A1%3A1%3A1%3A2%3A10). **Hide navigator** removes the scrolling list while leaving group navigation and direct entry available. **Show navigator** restores it.
 
-Choose a group, algorithm and schedule. Step 0 shows the initial state. The slider follows recorded frames, including front exchanges. The counters distinguish cuts or cancellations, recorded pairs and distinct points. This is a fixed research replay. The group browser continues to calculate A-sets independently.
+The Knockout worker builds the fans from the selected presentation, including its multiplicities. It starts at the initial cycle. **Next** computes one move, **Play** advances automatically and **End** continues until the rule stops. **Back**, **Reset**, the slider and the pair history revisit earlier positions by deterministic recalculation. The worker holds only the current calculation and its discovered pairs in memory. The tab sends no requests for trace data and writes no runs to browser storage. The group link contains the displayed input tuple in the order `d:r:n:m:k:a:b:c`.
 
-- [Group 7, shared power](https://knockout.lucakollmer.com/replay.html?group=7&algorithm=SPK1&schedule=first&step=9) and [the dissertation reference](https://knockout.lucakollmer.com/replay.html?group=7&algorithm=Old&schedule=first&step=6) reach three points in nine and six steps respectively.
-- [Group 345, third cut](https://knockout.lucakollmer.com/replay.html?group=345&algorithm=BPG1&schedule=last&step=3) compares BPG1 and the earlier SG1 guard. Use the buttons below the plot to switch runs at the same cut.
+The default BPG1 boundary guard, earlier SG1 guard and SPK1 shared-power schedules run on three-block presentations. The dissertation comparison is available for reduced threefold and all-even inputs. The triangle uses the same weighted projection as the 2D tab. Dashed rays show directions, solid segments connect proposed pairs to their origins, and numbers give ages. A front exchange changes the active front without increasing the cut count. The current research rules can stop with no eligible move. Their outputs do not establish completeness.
 
 ## A-set algorithm
 
