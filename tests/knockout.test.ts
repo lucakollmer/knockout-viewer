@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { enumerateCanonicalGroupsForModulus, groupRow } from '../src/groupMath';
+import { computeFamily, effectiveFamily } from '../src/asetsCore';
+import { makeLegacyViewerData } from '../src/asetsLegacyAdapter';
+import { changeAt, stepLabel } from '../src/knockout/history';
+import { quotientDegree } from '../src/knockout/degree';
+import { displayPoint } from '../src/knockout/plot';
 import { LiveRun } from '../src/knockout/run';
 import type { Algorithm, Schedule } from '../src/knockout/schedule';
 
@@ -18,7 +23,7 @@ describe('Live Knockout', () => {
     const end = live.seek(Infinity);
     expect(end.cuts).toBe(6);
     expect(end.ledger).toHaveLength(9);
-    expect(new Set(end.ledger.map(p => p.point.join())).size).toBe(3);
+    expect(new Set(end.ledger.map(p => displayPoint(p, live.config.input).join())).size).toBe(3);
     expect(live.seek(0)).toEqual(start);
     expect(live.seek(1)).toEqual(first);
     expect(live.seek(Infinity)).toEqual(end);
@@ -40,7 +45,7 @@ describe('Live Knockout', () => {
     expect(run(input, 'SG1', 'last').seek(3).frame.focus[1]).toBe('E1');
     const end = live.seek(Infinity);
     expect(end.cuts).toBe(41);
-    expect(new Set(end.ledger.map(p => p.point.join())).size).toBe(38);
+    expect(new Set(end.ledger.map(p => displayPoint(p, live.config.input).join())).size).toBe(38);
   });
 
   it('exchanges fronts without increasing the cut counter', () => {
@@ -70,13 +75,102 @@ describe('Live Knockout', () => {
         const end = live.seek(Infinity);
         expect(end.frame.terminal).toBe(true);
         expect(end.step).toBeLessThanOrEqual(3 * live.fans.tokens.length);
-        for (const { point, age } of end.ledger) {
-          const [x, y, z] = point.map(BigInt);
+        for (const proposal of end.ledger) {
+          expect(proposal).not.toHaveProperty('point');
+          const age = proposal.age;
+          const [x, y, z] = displayPoint(proposal, input).map(BigInt);
           expect(x * BigInt(input.n) + y * BigInt(input.m) + z * BigInt(input.k)).toBe(BigInt(r) * BigInt(age));
         }
         count++;
       }
     }
     expect(count).toBeGreaterThan(100);
+  });
+});
+
+
+describe('Knockout playback', () => {
+  it('gets the primitive grade from exponent relations alone even for a nonsaturated pair', () => {
+    const a = [-1n, 0n, 2n], b = [1n, -1n, 0n], grade = [0n, 1n, 1n];
+    for (const [left, right] of [[a, b], [b, a], [a.map(x => x * 7n), b.map(x => x * -3n)]]) {
+      const q = quotientDegree(left, right, grade);
+      expect(q.age).toBe(3n);
+      expect(q.evaluate(a)).toBe(0n);
+      expect(q.evaluate(b)).toBe(0n);
+      expect(q.evaluate(grade)).toBe(3n);
+      for (const op of q.certificate.operations) expect(op.u * op.y - op.x * op.v).toBe(1n);
+    }
+    expect(() => quotientDegree(a, a, grade)).toThrow('Dependent');
+  });
+
+  it('emits certified ages without point coordinates in every calculation mode', () => {
+    for (const algorithm of ['BPG1', 'SG1', 'SPK1', 'Old'] as const) {
+      const result = run(seven, algorithm).seek(Infinity);
+      expect(result.ledger.length).toBeGreaterThan(0);
+      for (const pair of result.ledger) {
+        expect(pair).not.toHaveProperty('point');
+        const [left, right, grade] = pair.degree.reduced;
+        expect([left[2], right[2]]).toEqual([0n, 0n]);
+        expect(String(grade[2] < 0n ? -grade[2] : grade[2])).toBe(pair.age);
+      }
+    }
+  });
+
+  it('numbers the initial pairs together and preserves multi-digit move numbers', () => {
+    expect([0, 1, 2, 10].map(stepLabel)).toEqual(['Step 1', 'Step 2.1', 'Step 2.2', 'Step 2.10']);
+  });
+
+  it('reconstructs every strength, including gaps and re-entry, after jumping to End', () => {
+    for (const algorithm of ['BPG1', 'SG1', 'SPK1', 'Old'] as const) {
+      const input = algorithm === 'BPG1' ? [116, 11, 9, 1, 23, 78, 89] : seven;
+      const live = run(input, algorithm, 'last');
+      const start = live.seek(0);
+      const { history } = live.seek(Infinity);
+      const ids = start.frame.strengths.map(([id]) => id);
+      expect(history.columns.map(c => c.id)).toEqual(ids);
+      expect(start.history.actions).toHaveLength(1);
+      expect(live.seek(0)).toEqual(start);
+      for (const [step, action] of history.actions.entries()) {
+        const { frame, history: partial } = live.seek(step);
+        expect(action).toBe(frame.title);
+        expect(partial.actions).toHaveLength(step + 1);
+        const current = new Map(frame.strengths);
+        expect(history.columns.map(c => changeAt(c, step)[1])).toEqual(ids.map(id => current.get(id) ?? null));
+      }
+      if (algorithm === 'BPG1') expect(history.actions[18]).toMatch(/^Exchange /);
+    }
+  });
+
+  it('isolates the BPG1 schedule discrepancy on 1/5(1^4,2,4) using the independent A-set construction', () => {
+    const input = [5, 4, 1, 1, 1, 2, 4];
+    const first = run(input), last = run(input, 'BPG1', 'last');
+    const initial = first.seek(0).ledger;
+    expect(initial).toEqual(last.seek(0).ledger);
+    expect(initial.map(p => displayPoint(p, first.config.input).join())).toEqual(['3,1,2', '4,3,1', '1,2,4']);
+    const cut = last.seek(1).frame;
+    expect(cut.focus).toEqual(['D4', 'DE', 'E1']);
+    expect(cut.comparison).toEqual({ pair: ['D4', 'E1'], upper: null });
+    expect(cut.fresh).toMatchObject([{ pair: ['D3', 'E1'], age: '3' }]);
+    expect(cut.fresh[0]).not.toHaveProperty('point');
+    expect(cut.fresh[0].degree.reduced[2][2]).toBe(3n);
+    expect(displayPoint(cut.fresh[0], last.config.input)).toEqual(['2', '4', '3']);
+    const powers = new Map(last.diagram().map(line => [line.id, line.powers]));
+    expect(powers.get('D4')).toEqual(['4', '0', '1']);
+    expect(powers.get('D3')).toEqual(['3', '0', '2']);
+    expect(powers.get('E1')).toEqual(['2', '1', '0']);
+
+    const group = groupRow([6, 5, 4, 1, 1, 1, 2, 4]);
+    const { records } = computeFamily(5, [1, 2, 4]);
+    const data = makeLegacyViewerData(group, records, effectiveFamily(5, [1, 2, 4]).certificate);
+    const interior = data.result.points.filter(p => p.every(x => x > 0)).map(p => p.join()).sort();
+    const points = (live: LiveRun) => [...new Set(live.seek(Infinity).ledger.map(p => displayPoint(p, live.config.input).join()))].sort();
+    expect(interior).toHaveLength(5);
+    expect(points(last)).toEqual(interior);
+    expect(points(first)).toEqual(interior.filter(key => key !== '2,4,3'));
+    for (const p of initial) {
+      expect(interior).toContain(displayPoint(p, group).join());
+      expect(first.seek(Infinity).ledger).toContainEqual(p);
+      expect(last.seek(Infinity).ledger).toContainEqual(p);
+    }
   });
 });

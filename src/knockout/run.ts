@@ -1,3 +1,5 @@
+import { appendStrengths, type StrengthHistory } from './history';
+import { abs } from './exact';
 import { Fans, type Input } from './fans';
 import { guard, type Frame, type Proposal } from './guard';
 import { Old, SPK1, referenceAvailable } from './compare';
@@ -5,11 +7,12 @@ import type { Algorithm, Schedule } from './schedule';
 
 export type Configuration = { input: Input; algorithm: Algorithm; schedule: Schedule };
 export type Command = { type: 'start'; config: Configuration } | { type: 'seek'; step: number };
-export type Line = { id: string; vertex: number; direction: string[] };
+export type Line = { id: string; vertex: number; direction: string[]; powers: string[] };
 export type State = {
   step: number;
   cuts: number;
   frame: Frame;
+  history: StrengthHistory;
   ledger: (Proposal & { step: number })[];
 };
 export type Reply = { type: 'error'; error: string }
@@ -42,6 +45,7 @@ export class LiveRun {
   diagram(): Line[] {
     return this.fans.tokens.filter(t => t.vertex >= 0).map(t => ({
       id: t.id, vertex: t.vertex, direction: this.fans.direction(t).map(String),
+      powers: t.row.map(x => String(abs(x))),
     }));
   }
 
@@ -58,10 +62,15 @@ export class LiveRun {
       const ledger: State['ledger'] = this.state?.ledger ?? [];
       for (const record of frame.fresh) ledger.push({ ...record, step });
       const cuts: number = (this.state?.cuts ?? 0) + Number(frame.kind === 'cut' || frame.kind === 'cancel');
-      this.state = { step, cuts, frame, ledger };
+      const history = appendStrengths(this.state?.history, frame);
+      this.state = { step, cuts, frame, ledger, history };
     }
     // A worker message copies just the requested state. Do not retain frames
     // visited en route to the requested position.
-    return { ...this.state, ledger: this.state.ledger.slice() };
+    const { actions, columns } = this.state.history;
+    return {
+      ...this.state, ledger: this.state.ledger.slice(),
+      history: { actions: actions.slice(), columns: columns.map(c => ({ id: c.id, changes: c.changes.slice() })) },
+    };
   }
 }

@@ -1,9 +1,10 @@
+import type { DegreeCertificate } from './degree';
 import { ONE, abs } from './exact';
 import { type Fans, type Front } from './fans';
 import { Response } from './response';
 import { type Schedule, seededChoice } from './schedule';
 
-export type Proposal = { pair: string[]; point: string[]; age: string };
+export type Proposal = { pair: string[]; degree: DegreeCertificate; age: string };
 export type Frame = {
   kind: 'initial' | 'cut' | 'exchange' | 'cancel';
   title: string;
@@ -12,6 +13,7 @@ export type Frame = {
   strengths: [string, string][];
   fresh: Proposal[];
   changes?: { name: string; before: string; after: string; loss: string }[];
+  comparison?: { pair: string[]; upper?: string | null };
   choices?: string[];
   blocked?: string[];
   terminal?: boolean;
@@ -26,6 +28,10 @@ export function band(fans: Fans, a: Front, b: Front) {
   const bounds = [next, prev].filter(f => f.strength).map(f => abs(f.row[k]));
   const upper = bounds.length ? bounds.reduce((x, y) => x < y ? x : y) : null;
   return { a, b, p, q, upper, power: max(p, q), covered: upper === null || max(p, q) < upper };
+}
+
+function comparison({ a, b, upper }: ReturnType<typeof band>) {
+  return { pair: [a.id, b.id], upper: upper === null ? null : String(upper) };
 }
 
 function guards(fans: Fans, response: Response, live: number[], committed: Set<number>, lookThrough: boolean) {
@@ -50,11 +56,11 @@ function guards(fans: Fans, response: Response, live: number[], committed: Set<n
     if (origins.size === 3 && !origins.has(-1)) {
       const pairs = ends.map(f => {
         const h = 3 - f.vertex - pivot.vertex;
-        return { name: f.id, x: abs(pivot.row[h]), y: abs(f.row[h]) };
+        return { name: f.id, variable: 'CDE'[h], x: abs(pivot.row[h]), y: abs(f.row[h]) };
       });
       if (pairs.every(t => t.x < t.y)) {
         if (!interval || interval.covered) blocked.push('Keep ' + pivot.id + '. ' +
-          pairs.map(t => t.x + ' < ' + t.y + ' against ' + t.name).join(' and ') + '.');
+          pairs.map(t => t.variable + ' exponents ' + t.x + ' < ' + t.y + ' against ' + t.name).join(' and ') + '.');
         continue;
       }
     }
@@ -117,7 +123,7 @@ export function* guard(fans: Fans, schedule: Schedule, lookThrough: boolean): Ge
         seen.add(key);
         const meet = fans.meeting(a, b);
         if (!meet.visible(a) || !meet.visible(b)) continue;
-        fresh.push({ pair, age: String(meet.age), point: meet.point().map(String) });
+        fresh.push(meet.proposal(pair));
       }
       scanned[index] = end - i;
     }
@@ -127,7 +133,7 @@ export function* guard(fans: Fans, schedule: Schedule, lookThrough: boolean): Ge
   for (const i of live) discover(i, initial);
   let frame: Frame = {
     kind: 'initial', title: 'Initial cycle', focus: [], strengths: current(), fresh: initial,
-    detail: 'Start with the three fans and their long sides. Inspect pairs around each front before the first cut.',
+    detail: 'Before any cut, check the nearest rays on either side of each long side. Record a pair only when both relations are minimal at their meeting point.',
   };
   for (;;) {
     const { moves, blocked, missed } = guards(fans, response, live, committed, lookThrough);
@@ -144,12 +150,11 @@ export function* guard(fans: Fans, schedule: Schedule, lookThrough: boolean): Ge
       live.splice(m.z, 1);
       const fresh: Proposal[] = [];
       if (live.length >= 3) { discover(l, fresh); discover(r, fresh); }
-      const powers = interval ? 'Shared powers ' + interval.p + ' and ' + interval.q +
-        (interval.upper === null ? ' have no upper bound.' : ' are below ' + interval.upper + '.')
-        : 'Boundary cut. Cap each edge product at one.';
       frame = {
         kind: 'cut', title: 'Cut ' + tokens[p].id, focus: [l, p, r].map(j => tokens[j].id),
-        detail: powers + ' Divide the ' + (m.boundary ? 'capped ' : '') + 'edge products (' +
+        comparison: interval ? comparison(interval) : undefined,
+        detail: (interval ? '' : 'A neighbouring long side has no shared exponent. Cap each edge product at one. ') +
+          'Divide the ' + (m.boundary ? 'capped ' : '') + 'edge products (' +
           m.products.join(', ') + (m.boundary ? ' before capping' : '') + ') by the pivot strength ' + m.d + '.',
         changes: [l, r].map((j, i) => ({ name: tokens[j].id, before: before[i],
           after: String(response.strength(j)), loss: String(m.losses[i]) })),
@@ -172,6 +177,7 @@ export function* guard(fans: Fans, schedule: Schedule, lookThrough: boolean): Ge
       yield frame;
       frame = {
         kind: 'exchange', title: 'Exchange ' + update.old + ' for ' + update.next,
+        comparison: comparison(m.interval!),
         detail: 'The powers at ' + tokens[m.p].id + ' fall outside the shared band. Reopen the adjacent front without another cut.',
         focus: [update.old, update.next], fresh: [], strengths: current(),
       };

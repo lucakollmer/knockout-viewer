@@ -6,15 +6,18 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import type { GroupRow } from '../groupMath';
-import type { Line, State } from './run';
+import { stepLabel } from './history';
+import type { PlottedState } from './plot';
+import type { Line } from './run';
 
 // Same weighted projection and orientation as the A-set 2D tab.
 const corners = [[400, 55], [95, 470], [705, 470]];
 const names = 'CDE';
 
-export default function Diagram({ group, lines, state }: { group: GroupRow; lines: Line[]; state: State }) {
+export default function Diagram({ group, lines, state }: { group: GroupRow; lines: Line[]; state: PlottedState }) {
   const { palette } = useTheme();
   const blue = palette.primary.main;
+  const orange = palette.mode === 'dark' ? palette.warning.light : palette.warning.dark;
   const [directions, setDirections] = useState(true);
   const [coordinates, setCoordinates] = useState(false);
   const weights = [group.n, group.m, group.k];
@@ -38,7 +41,7 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
   const labels = [];
   for (const id of frame.focus) {
     const line = lines.find(f => f.id === id);
-    if (line && !directions) continue;
+    if (line && !directions && id !== pivot) continue;
     const start = corners[names.indexOf(id[0])];
     const end = line ? project(line.direction.map((x, i) => line.vertex === i ? '0' : x))
       : corners[names.indexOf(id[1])];
@@ -62,27 +65,28 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
         <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={coordinates}
           onChange={(_, checked) => setCoordinates(checked)} />} label={<Typography variant="caption">Coordinates</Typography>} />
       </Stack>
-      <Box component="svg" role="img" aria-label={'Knockout triangle at step ' + step + ', ' + points.size + ' distinct points'}
+      <Box component="svg" role="img" aria-label={'Knockout triangle at ' + stepLabel(step) + ', ' + points.size + ' distinct points'}
         viewBox="42 4 716 510" sx={{ display: 'block', width: '100%', maxHeight: 'clamp(290px, 49dvh, 550px)' }}>
-        <polygon points="400,55 95,470 705,470" stroke="#777" strokeWidth="1.5" fill="none" />
-        {directions && lines.map(line => {
+        <polygon points="400,55 95,470 705,470" stroke={palette.text.secondary} strokeWidth="1.5" fill="none" />
+        {lines.map(line => {
+          if (!directions && line.id !== pivot) return null;
           const focus = frame.focus.includes(line.id);
           if (!focus && !active.has(line.id)) return null;
           const [x, y] = corners[line.vertex];
           const [u, v] = project(line.direction.map((a, i) => i === line.vertex ? '0' : a));
           return <line key={line.id} x1={x} y1={y} x2={u} y2={v}
-            stroke={line.id === pivot ? palette.warning.dark : focus ? blue : '#8d949d'}
+            stroke={line.id === pivot ? orange : focus ? blue : palette.text.secondary}
             strokeOpacity={focus ? 0.9 : 0.45} strokeWidth={focus ? 2.8 : 1.3} strokeDasharray="6 5">
             <title>{line.id} fan direction</title>
           </line>;
         })}
         {(['EC', 'CD', 'DE']).filter(side => frame.focus.includes(side)).map(side => {
           const [x, y] = corners[names.indexOf(side[0])], [u, v] = corners[names.indexOf(side[1])];
-          return <line key={side} x1={x} y1={y} x2={u} y2={v} stroke={pivot === side ? palette.warning.dark : blue} strokeWidth="4" />;
+          return <line key={side} x1={x} y1={y} x2={u} y2={v} stroke={pivot === side ? orange : blue} strokeWidth="4" />;
         })}
         {[...edges.entries()].sort((a, b) => Number(a[1].current) - Number(b[1].current)).map(([key, edge]) => {
           const [x, y] = corners[edge.i], [u, v] = project(edge.point);
-          return <line key={key} x1={x} y1={y} x2={u} y2={v} stroke={edge.current ? blue : '#333'} strokeWidth={edge.current ? 3.2 : 1.6} />;
+          return <line key={key} x1={x} y1={y} x2={u} y2={v} stroke={edge.current ? blue : palette.text.primary} strokeWidth={edge.current ? 3.2 : 1.6} />;
         })}
         {[...points].map(([key, p]) => {
           const [x, y] = project(p.point);
@@ -90,19 +94,19 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
           return <g key={key} transform={'translate(' + x + ' ' + y + ')'} textAnchor="middle">
             <title>{p.pair.join(' / ') + ' · (' + key + ') · age ' + p.age}</title>
             {current && <circle r={font * 0.86} stroke={blue} strokeWidth="2" fill={palette.background.paper} />}
-            <text y={font * 0.34} fill={current ? blue : '#15171a'} fontWeight={700} fontSize={font} style={label}>{p.age}</text>
-            {coordinates && <text y={font * 1.65} fill="#333" fontSize={font * 0.78} style={label}>({p.point.join(', ')})</text>}
+            <text y={font * 0.34} fill={current ? blue : palette.text.primary} fontWeight={700} fontSize={font} style={label}>{p.age}</text>
+            {coordinates && <text y={font * 1.65} fill={palette.text.primary} fontSize={font * 0.78} style={label}>({p.point.join(', ')})</text>}
           </g>;
         })}
         {labels.map(({ id, x, y }) =>
-          <text key={id} x={x} y={y + 6} textAnchor="middle" fill={pivot === id ? palette.warning.dark : blue}
+          <text key={id} x={x} y={y + 6} textAnchor="middle" fill={pivot === id ? orange : blue}
             fontWeight={700} fontSize="18" style={label}>{id}</text>)}
         {[[400, 35], [75, 493], [725, 493]].map(([x, y], i) =>
-          <text key={i} x={x} y={y} textAnchor="middle" fill="#555" style={label} fontSize="21">{names[i]}</text>)}
+          <text key={i} x={x} y={y} textAnchor="middle" fill={palette.text.secondary} style={label} fontSize="21">{names[i]}</text>)}
       </Box>
       <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 1.5, py: 1, textAlign: 'center' }}>
-        Numbers show age. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step.
-        {pivot && <Box component="span" sx={{ color: 'warning.dark', fontWeight: 600 }}> Cut {pivot}.</Box>}
+        Numbers show quotient age. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step’s fronts and recorded pairs.
+        {pivot && <Box component="span" sx={{ color: orange, fontWeight: 600 }}> Orange marks the {pivot.length === 2 && names.includes(pivot[1]) ? 'side' : 'ray'} removed ({pivot}).</Box>}
         {directions && ' Dashed lines show directions only.'}
       </Typography>
     </Box>

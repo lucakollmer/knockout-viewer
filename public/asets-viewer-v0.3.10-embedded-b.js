@@ -44,3 +44,11 @@ window.addEventListener('message',event=>{
  renderAll();
 });
 window.parent?.postMessage({type:'knockout-asets-viewer-ready'},'*');
+
+// Repaint in place so changing the page theme keeps the current A-set and camera.
+new MutationObserver(() => {
+  if (!DATA) return;
+  renderProjection();
+  camera?.render();
+  renderMonomial();
+}).observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });

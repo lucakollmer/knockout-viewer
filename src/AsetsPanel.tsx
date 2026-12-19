@@ -243,7 +243,7 @@ export default function AsetsPanel({ selected }: { selected: GroupRow | null }) 
       <Box sx={{ px: 1.5, py: 0.9, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{knockout ? 'Knockout' : 'Asets'}</Typography>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{knockout ? (selected ? 'Step Two · calculated locally' : 'select a group') : summary}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{knockout ? (selected ? 'Calculated locally' : 'select a group') : summary}</Typography>
           {!knockout && running ? <Button size="small" variant="text" onClick={cancel}>Cancel</Button> : null}
         </Stack>
       </Box>

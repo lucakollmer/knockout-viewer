@@ -55,10 +55,10 @@ export function* SPK1(f: Fans, schedule: Schedule): Generator<Frame> {
     const supports = f.fans.flatMap(fan => fan.slice(1, -1).filter(meet.visible).map(t => t.id));
     const pair = [a.id, b.id];
     frame = {
-      kind: 'cancel', title: 'Retire ' + retire.join(' and '), focus: pair, strengths: strengths(),
+      kind: 'cancel', title: 'Retire ' + retire.join(' and '), focus: pair, comparison: { pair }, strengths: strengths(),
       detail: s.name + ' compares powers of ' + vertices[s.shared] + '. ' + a.id + ' has ' + p + ' and ' +
         b.id + ' has ' + q + '. Determinant ' + det + '. Visible fronts ' + (supports.join(', ') || 'none') + '.',
-      fresh: supports.length < 2 ? [] : [{ pair, age: String(meet.age), point: meet.point().map(String) }],
+      fresh: supports.length < 2 ? [] : [meet.proposal()],
     };
   }
 }
@@ -120,7 +120,7 @@ export function* Old(f: Fans, schedule: Schedule): Generator<Frame> {
     frame = {
       kind: 'cut', title: 'Cut ' + p.id, detail: 'Rule ' + rule + ' contracts a unit pivot.',
       focus: [l.id, p.id, r.id], choices: moves.map(m => m.p.id), changes, strengths: strengths(),
-      fresh: [{ pair: [a.id, b.id], age: String(meet.age), point: meet.point().map(String) }],
+      fresh: [meet.proposal()],
     };
   }
 }

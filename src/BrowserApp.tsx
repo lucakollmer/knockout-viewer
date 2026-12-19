@@ -349,7 +349,7 @@ function linkedGroup() {
   return groupRow([d, r, n, m, k, a, b, c]);
 }
 
-export default function BrowserApp() {
+export default function BrowserApp({ dark, toggleMode }: { dark: boolean; toggleMode: () => void }) {
   const [initial] = useState(linkedGroup);
   const [compact, setCompact] = useState(Boolean(initial));
   const [directOpen, setDirectOpen] = useState(false);
@@ -447,21 +447,30 @@ export default function BrowserApp() {
     setSelected(rows[Math.max(0, Math.min(rows.length - 1, base + delta))]);
   };
 
+  const toggleNavigator = () => {
+    setDirectOpen(false);
+    setCompact(v => !v);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
     <>
-      <CssBaseline />
+      <CssBaseline enableColorScheme />
       <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
         <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: 'background.paper',
           px: { xs: 1.5, md: 2.5 }, py: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Stack direction="row" useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
             <Typography variant="h5" sx={{ fontWeight: 800, fontSize: { xs: '1.06rem', sm: '1.5rem' } }}>Knockout group browser</Typography>
-            <Button variant="outlined" size="small" sx={{ minHeight: 38 }} aria-expanded={!compact}
-              aria-controls="group-navigator" onClick={() => {
-                setDirectOpen(false);
-                setCompact(v => !v);
-                window.scrollTo({ top: 0 });
-              }}>
-              {compact ? 'Show navigator' : 'Hide navigator'}
+            <Button variant="outlined" size="small" onClick={toggleMode}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              sx={{ minHeight: 36, textTransform: 'none', gap: 0.75 }}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {dark ? <><circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>
+                  : <path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9.1 9.1 0 1 0 11 11Z" />}
+              </svg>
+              {dark ? 'Light' : 'Dark'}
             </Button>
           </Stack>
           {!compact && <Typography variant="body2" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>
@@ -494,35 +503,39 @@ export default function BrowserApp() {
               }}
             >
               <Box sx={{ px: 1.5, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Canonical groups</Typography>
+                  <Button size="small" variant="outlined" title="Hide navigator" aria-expanded
+                    aria-controls="group-navigator" onClick={toggleNavigator} sx={{ textTransform: 'none', minHeight: 34 }}>
+                    Hide
+                  </Button>
+                </Stack>
                 <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', alignItems: { md: 'flex-end' } }}>
-                  <Box>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Canonical groups</Typography>
-                    <Stack direction="row" spacing={0.75} sx={{ mt: 0.75, alignItems: 'center' }}>
-                      <TextField
-                        label="d"
-                        type="number"
-                        value={dimensionText}
-                        onChange={(event) => updateDimension(event.target.value)}
-                        onBlur={applyDimension}
-                        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-                        size="small"
-                        sx={{ width: 92 }}
-                        slotProps={{ htmlInput: { min: 3, step: 1, 'aria-label': 'Dimension d' } }}
-                      />
-                      <TextField
-                        label="r"
-                        type="number"
-                        value={modulusText}
-                        placeholder="all"
-                        onChange={(event) => updateModulus(event.target.value)}
-                        onBlur={applyModulus}
-                        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-                        size="small"
-                        sx={{ width: 112 }}
-                        slotProps={{ htmlInput: { min: 2, step: 1, 'aria-label': 'Modulus r; leave blank for all moduli' } }}
-                      />
-                    </Stack>
-                  </Box>
+                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                    <TextField
+                      label="d"
+                      type="number"
+                      value={dimensionText}
+                      onChange={(event) => updateDimension(event.target.value)}
+                      onBlur={applyDimension}
+                      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                      size="small"
+                      sx={{ width: 92 }}
+                      slotProps={{ htmlInput: { min: 3, step: 1, 'aria-label': 'Dimension d' } }}
+                    />
+                    <TextField
+                      label="r"
+                      type="number"
+                      value={modulusText}
+                      placeholder="all"
+                      onChange={(event) => updateModulus(event.target.value)}
+                      onBlur={applyModulus}
+                      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                      size="small"
+                      sx={{ width: 112 }}
+                      slotProps={{ htmlInput: { min: 2, step: 1, 'aria-label': 'Modulus r; leave blank for all moduli' } }}
+                    />
+                  </Stack>
                   <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5, alignItems: 'center', justifyContent: { md: 'flex-end' } }}>
                     <Chip
                       size="small"
@@ -567,6 +580,8 @@ export default function BrowserApp() {
                 }}
               >
                 <Box sx={{ display: compact ? 'flex' : 'none', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 1.5, py: 0.75 }}>
+                  <Button size="small" variant="outlined" aria-expanded={false} aria-controls="group-navigator"
+                    onClick={toggleNavigator} sx={{ textTransform: 'none', minHeight: 34 }}>Show navigator</Button>
                   <Box sx={{ flex: '1 1 auto', minWidth: 0, overflowX: 'auto' }}>
                     {selected ? <GroupNotation row={selected} /> : <Typography variant="body2">Select a group</Typography>}
                   </Box>

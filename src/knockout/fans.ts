@@ -1,5 +1,6 @@
 import type { GroupRow } from '../groupMath';
-import { Q, abs, bezout, cross, dot, exact, gcd, inverse, mod } from './exact';
+import { quotientDegree } from './degree';
+import { Q, bezout, dot, exact, gcd, inverse, mod } from './exact';
 
 export type Input = Pick<GroupRow, 'r' | 'n' | 'm' | 'k' | 'a' | 'b' | 'c'>;
 export type Front = { id: string; vertex: number; index: number; row: bigint[]; strength: bigint };
@@ -175,22 +176,16 @@ export class Fans {
   }
 
   meeting(a: Front, b: Front) {
-    // Primitive functional on the invariant lattice. Grade and visibility
-    // are evaluated before converting to display coordinates.
-    const normal = cross(this.dual(a.row), this.dual(b.row));
-    const grade = this.dual(this.s);
-    const scale = normal.reduce(gcd, 0n) * (dot(normal, grade) < 0n ? -1n : 1n);
-    const evaluate = (row: bigint[]) => exact(dot(normal, this.dual(row)), scale);
-    const age = evaluate(this.s);
+    const quotient = quotientDegree(this.dual(a.row), this.dual(b.row), this.dual(this.s));
     const visible = (f: Front) => {
-      if (dot(normal, this.dual(f.row))) return false;
+      if (quotient.evaluate(this.dual(f.row)) !== 0n) return false;
       const block = this.blocker(f);
-      return !block || evaluate(block) >= 0n;
+      return !block || quotient.evaluate(this.dual(block)) >= 0n;
     };
-    const point = () => {
-      const ray = cross(a.row, b.row), sum = dot(ray, this.s);
-      return ray.map(x => exact(this.r * age * x, sum));
-    };
-    return { age, point, visible };
+    const fronts = [a.id, b.id];
+    const degree = { ...quotient.certificate, grade: this.s, basis: this.basis, fronts, relations: [a.row, b.row] };
+    return { age: quotient.age, visible, proposal: (pair = fronts) => ({
+      pair, age: String(quotient.age), degree,
+    }) };
   }
 }

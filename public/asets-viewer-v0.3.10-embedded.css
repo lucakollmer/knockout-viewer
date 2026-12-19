@@ -19,3 +19,30 @@ body.embedded-viewer .viewer-panel .toolbar{gap:6px}
 body.embedded-viewer #projectionPanel>.meta,body.embedded-viewer #rawPanel>.meta{display:none!important}
 body.embedded-viewer #monomialPanel>#asetMeta{padding:6px 10px;flex:0 0 auto}
 body.embedded-viewer .viewer-panel .plot-wrap,body.embedded-viewer .viewer-panel .plot-wrap.small{height:auto;min-height:260px;flex:1 1 auto}
+
+body.embedded-viewer[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121212;
+  --panel: #121212;
+  --ink: #eff4fa;
+  --muted: #c0c8d2;
+  --accent: #90caf9;
+  background: var(--bg);
+  accent-color: var(--accent);
+}
+[data-theme="dark"] :is(button, input, select, .legend, .roll-gizmo) {
+  color: var(--ink);
+  background: #23272c;
+  border-color: #545d67;
+}
+[data-theme="dark"] :is(.panel-head, .meta) { border-color: #383838 }
+[data-theme="dark"] .plot-wrap { background: var(--panel) }
+[data-theme="dark"] .legend .bar { background: linear-gradient(to top,#c396e6,#7cc0f3,#58daaa,#fde760) }
+[data-theme="dark"] .roll-label { color: var(--muted) }
+[data-theme="dark"] :is(.roll-center, .roll-needle) { background: var(--accent) }
+[data-theme="dark"] :is(.fan-edge, .simplex-border, .mono-edge) { stroke: #aebac7 }
+[data-theme="dark"] :is(.age-label, .mono-age-label, .coord-label, .mono-coord-label, .mono-point, .axis-label) { stroke: var(--panel) }
+[data-theme="dark"] :is(.coord-label, .mono-coord-label, .axis-label) { fill: var(--muted) }
+[data-theme="dark"] .status.good { color: #81c995 }
+[data-theme="dark"] .status.bad { color: #ff9a94 }
+[data-theme="dark"] .status.unknown { color: #ffcd80 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import type { LegacyViewerData } from './asetsLegacyAdapter';
 
@@ -8,6 +9,7 @@ const READY_MESSAGE = 'knockout-asets-viewer-ready';
 export type ViewerMode = 'projection' | 'raw' | 'monomial';
 
 export default function AsetsLegacyViewer({ data, mode }: { data: LegacyViewerData; mode: ViewerMode }) {
+  const themeMode = useTheme().palette.mode;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -31,8 +33,10 @@ export default function AsetsLegacyViewer({ data, mode }: { data: LegacyViewerDa
   useEffect(() => {
     if (!ready) return;
     const body = frameRef.current?.contentDocument?.body;
-    if (body) body.dataset.viewMode = mode;
-  }, [mode, ready]);
+    if (!body) return;
+    body.dataset.viewMode = mode;
+    if (body.dataset.theme !== themeMode) body.dataset.theme = themeMode;
+  }, [mode, ready, themeMode]);
 
   return (
     <Box sx={{ minWidth: 0 }}>

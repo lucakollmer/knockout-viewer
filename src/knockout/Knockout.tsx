@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -8,6 +8,10 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import type { GroupRow } from '../groupMath';
 import Diagram from './Diagram';
+import { stepLabel } from './history';
+import { plotState } from './plot';
+import { PairDetails, SharedPowers } from './PairDetails';
+import StrengthTable from './StrengthTable';
 import { type Algorithm, type Schedule, schedules } from './schedule';
 import type { Command, Line, Reply, State } from './run';
 
@@ -23,8 +27,11 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
   const [algorithm, setAlgorithm] = useState<Algorithm>('BPG1');
   const [schedule, setSchedule] = useState<Schedule>('first');
   const [lines, setLines] = useState<Line[]>([]);
+  const byId = useMemo(() => new Map(lines.map(line => [line.id, line])), [lines]);
   const [reference, setReference] = useState(false);
-  const [state, setState] = useState<State | null>(null);
+  const [calculation, setState] = useState<State | null>(null);
+  const state = useMemo(() => calculation && plotState(calculation, group), [calculation, group]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(true);
   const [showProgress, setShowProgress] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -151,7 +158,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
           <Box>
             <Box sx={{ ...horizontal, justifyContent: 'space-between' }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }} aria-live="polite">
-                Step {step} · {state.frame.title}
+                {stepLabel(step)} · {state.frame.title}
               </Typography>
               {terminal && <Typography variant="caption" color="text.secondary">
                 {step ? 'Final state' : 'No eligible moves'}
@@ -161,6 +168,10 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               {count(state.cuts, algorithm === 'SPK1' ? 'cancellation' : 'cut')} · {count(state.ledger.length, 'pair')} · {count(new Set(state.ledger.map(p => p.point.join())).size, 'distinct point')}
             </Typography>
           </Box>
+          {state.frame.comparison && <Box sx={{ pl: 1, borderLeft: 2, borderColor: 'primary.main' }}>
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>Compared at this step</Typography>
+            <SharedPowers {...state.frame.comparison} lines={byId} outside={state.frame.kind === 'exchange'} />
+          </Box>}
           <Typography variant="body2">{state.frame.detail}</Typography>
           {state.frame.changes && <Box sx={{ border: 1, borderRadius: 1, borderColor: 'divider' }}>
             {state.frame.changes.map(row => <Box key={row.name} sx={{ ...horizontal, gap: 0.5, justifyContent: 'space-between', px: 1, py: 0.6,
@@ -176,43 +187,34 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
           <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, px: 1, py: 0.75 }}>
             <Typography variant="caption" sx={{ fontWeight: 600 }}>Pairs at this step</Typography>
             {state.frame.fresh.length ? state.frame.fresh.map(p =>
-              <Typography key={p.pair.join()} variant="body2">
-                {p.pair.join(' / ')} · ({p.point.join(', ')}) · age {p.age}
-              </Typography>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
+              <Box key={p.pair.join()} sx={{ py: 0.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+                <PairDetails record={p} lines={byId}
+                  showPowers={p.pair.join() !== state.frame.comparison?.pair.join()} />
+              </Box>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
           </Box>
           {furthest > 0 && <Box sx={{ ...horizontal }}>
             <Typography variant="caption" color="text.secondary">Revisit steps</Typography>
-            <input aria-label="Revisit calculated steps" type="range" min={0} max={furthest} value={step}
+            <input aria-label="Revisit calculated steps" aria-valuetext={stepLabel(step)} type="range" min={0} max={furthest} value={step}
               disabled={busy || !!error} style={{ minWidth: 70, flex: 1, cursor: 'pointer' }}
               onChange={e => seek(Number(e.target.value))} />
-            <Typography variant="caption">{step} / {furthest}</Typography>
+            <Typography variant="caption">{stepLabel(step)} / {stepLabel(furthest)}</Typography>
           </Box>}
           <Typography variant="caption" color="text.secondary">
             {algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
           </Typography>
         </Stack>
       </Box>}
-      {state && <Box sx={{ '& details': { borderTop: 1, borderColor: 'divider' },
-        '& summary': { px: 1.5, py: 1.25, typography: 'body2', fontWeight: 600, cursor: 'pointer' } }}>
-        <details>
-          <summary>Current strengths ({state.frame.strengths.length})</summary>
-          <Box sx={{ ...horizontal, px: 1.5, pb: 1.5 }}>
-            {state.frame.strengths.map(([id, value]) => <Typography key={id} component="span" variant="body2"
-              sx={{ p: 0.75, border: 1, borderColor: 'divider', borderRadius: 1, overflowWrap: 'anywhere',
-                bgcolor: state.frame.focus.includes(id) ? 'action.selected' : 'background.paper' }}>
-              <strong>{id}</strong> · {value}
-            </Typography>)}
-          </Box>
-        </details>
-        <details>
+      {state && <Box sx={{ '& > details': { borderTop: 1, borderColor: 'divider' },
+        '& > details > summary': { px: 1.5, py: 1.25, typography: 'body2', fontWeight: 600, cursor: 'pointer' } }}>
+        <StrengthTable history={state.history} seek={seek} disabled={busy || !!error} active={active} />
+        <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)}>
           <summary>Pair history ({state.ledger.length})</summary>
           <Box sx={{ px: 1.5, pb: 1, maxHeight: 310, overflowY: 'auto' }}>
             {state.ledger.length === 0 && <Typography variant="body2">No pairs yet.</Typography>}
-            {state.ledger.map((p, index) => <Box key={index} sx={{ ...horizontal, ...divider, py: 0.5 }}>
-              <Button size="small" disabled={busy || !!error} onClick={() => seek(p.step)}>Step {p.step}</Button>
-              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                {p.pair.join(' / ')} · ({p.point.join(', ')}) · age {p.age}
-              </Typography>
+            {historyOpen && state.ledger.map((p, index) => <Box key={index} sx={{ ...horizontal, ...divider, py: 0.5 }}>
+              <Button size="small" disabled={busy || !!error} sx={{ minWidth: 90, textTransform: 'none' }}
+                onClick={() => seek(p.step)}>{stepLabel(p.step)}</Button>
+              <PairDetails record={p} lines={byId} showPowers />
             </Box>)}
           </Box>
         </details>

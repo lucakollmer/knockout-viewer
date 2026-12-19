@@ -14,11 +14,17 @@ The current application provides:
 
 ## Live Knockout
 
-Select a row or use **Direct selection**, then open **Knockout** alongside **2D**, **3D** and **Downset**. [Try a group in the viewer](https://knockout.lucakollmer.com/?view=knockout&group=3%3A13%3A1%3A1%3A1%3A1%3A2%3A10). **Hide navigator** removes the scrolling list while leaving group navigation and direct entry available. **Show navigator** restores it.
+Select a row or use **Direct selection**, then open **Knockout** alongside **2D**, **3D** and **Downset**. [Try a group in the viewer](https://knockout.lucakollmer.com/?view=knockout&group=3%3A13%3A1%3A1%3A1%3A1%3A2%3A10). Use **Dark** or **Light** in the page header to change the theme across all four tabs. **Hide** in the Canonical groups header removes the scrolling list while leaving group navigation and direct entry available. **Show navigator** restores it.
 
-The Knockout worker builds the fans from the selected presentation, including its multiplicities. It starts at the initial cycle. **Next** computes one move, **Play** advances automatically and **End** continues until the rule stops. **Back**, **Reset**, the slider and the pair history revisit earlier positions by deterministic recalculation. The worker holds only the current calculation and its discovered pairs in memory. The tab sends no requests for trace data and writes no runs to browser storage. The group link contains the displayed input tuple in the order `d:r:n:m:k:a:b:c`.
+The Knockout worker builds the fans from the selected presentation, including its multiplicities. It starts at the initial cycle. **Next** computes one move, **Play** advances automatically and **End** continues until the rule stops. **Back**, **Reset**, the slider and the pair history revisit earlier positions by deterministic recalculation. The worker holds the current calculation, discovered pairs, degree certificates and a sparse history of strength changes in memory. The tab sends no requests for trace data and writes no runs to browser storage. The group link contains the displayed input tuple in the order `d:r:n:m:k:a:b:c`.
 
 The default BPG1 boundary guard, earlier SG1 guard and SPK1 shared-power schedules run on three-block presentations. The dissertation comparison is available for reduced threefold and all-even inputs. The triangle uses the same weighted projection as the 2D tab. Dashed rays show directions, solid segments connect proposed pairs to their origins, and numbers give ages. A front exchange changes the active front without increasing the cut count. The current research rules can stop with no eligible move. Their outputs do not establish completeness.
+
+**Strength history** starts at **Step 1**. Each subsequent move adds a row labelled **Step 2.1**, **Step 2.2** and so on, including exchanges. The last row shows current strengths. Inactive columns stay in place with a dash. Select a step to return to it. Blue shows the participating fronts and pairs recorded at that move. Orange marks a removed ray or long side. The two powers compared at a pivot can differ from the powers of a pair exposed by the cut.
+
+**How Knockout gets age** shows the two invariant exponent relations and the grading row in an integer basis, the invertible column operations and their result. The absolute value of the remaining free component of the grade is the age. The worker emits this quotient degree without constructing a meeting point or normal vector. The UI converts the result to a point only for drawing and inspection. The earlier A-set tabs have their own age displays.
+
+To reproduce a known scheduling discrepancy, [open the order-five example](https://knockout.lucakollmer.com/?view=knockout&group=6%3A5%3A4%3A1%3A1%3A1%3A2%3A4). With BPG1, **First** ends with four distinct points. **Last** finds five. The missing pair D3 / E1 appears at Step 2.1 on Last. Its point is also present in the independent A-set construction.
 
 ## A-set algorithm
 
