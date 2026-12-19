@@ -434,7 +434,12 @@ export default function BrowserApp() {
       <CssBaseline />
       <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
         <Box component="header" sx={{ px: { xs: 2, md: 3 }, py: 2, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h5" sx={{ fontWeight: 800 }}>Knockout group browser</Typography>
+          <Stack direction="row" useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+            <Typography variant="h5" sx={{ fontWeight: 800 }}>Knockout group browser</Typography>
+            <Button component="a" href="/replay.html" target="_blank" rel="noopener noreferrer" variant="outlined" size="small">
+              Open Step Two replay
+            </Button>
+          </Stack>
           <Typography variant="body2" color="text.secondary">Canonical effective cyclic SL three-block presentations, generated locally as you navigate.</Typography>
         </Box>
         <Box component="main" sx={{ p: { xs: 1.5, md: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0 }}>

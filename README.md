@@ -12,6 +12,15 @@ The current application provides:
 - IndexedDB caching of completed A-set families;
 - benchmark pages and a Cloudflare KV relay used for controlled browser performance validation.
 
+## Step Two replay
+
+Open **Step Two replay** in the group browser or visit [the replay page](https://knockout.lucakollmer.com/replay.html). The standalone page in `public/replay.html` includes the 22 October 2026 development examples. Its data loads only when the replay is opened. Use **Save traces** to download the records as JSON.
+
+Choose a group, algorithm and schedule. Step 0 shows the initial state. The slider follows recorded frames, including front exchanges. The counters distinguish cuts or cancellations, recorded pairs and distinct points. This is a fixed research replay. The group browser continues to calculate A-sets independently.
+
+- [Group 7, shared power](https://knockout.lucakollmer.com/replay.html?group=7&algorithm=SPK1&schedule=first&step=9) and [the dissertation reference](https://knockout.lucakollmer.com/replay.html?group=7&algorithm=Old&schedule=first&step=6) reach three points in nine and six steps respectively.
+- [Group 345, third cut](https://knockout.lucakollmer.com/replay.html?group=345&algorithm=BPG1&schedule=last&step=3) compares BPG1 and the earlier SG1 guard. Use the buttons below the plot to switch runs at the same cut.
+
 ## A-set algorithm
 
 The production algorithm is documented in [`docs/ASETS_ALGORITHM.md`](docs/ASETS_ALGORITHM.md).
