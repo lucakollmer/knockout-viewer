@@ -13,11 +13,18 @@ export function displayPoint(p: Proposal, input: Input) {
   return ray.map(x => String(exact(scale * x, sum)));
 }
 
-export type PlottedPair = Proposal & { point: string[] };
+export type PlottedPair = Proposal & { point: string[]; step: number; seenAt?: number };
 
 export function plotState(state: State, input: Input) {
-  const plot = <T extends Proposal>(p: T) => ({ ...p, point: displayPoint(p, input) });
-  const ledger = state.ledger.map(plot);
+  // A second contact can revisit an earlier point, even on the same cut.
+  const first = new Map<string, number>();
+  const ledger = state.ledger.map(p => {
+    const point = displayPoint(p, input);
+    const key = point.join(',');
+    const seenAt = first.get(key);
+    if (seenAt === undefined) first.set(key, p.step);
+    return { ...p, point, seenAt };
+  });
   return { ...state, ledger, frame: { ...state.frame, fresh: ledger.slice(ledger.length - state.frame.fresh.length) } };
 }
 export type PlottedState = ReturnType<typeof plotState>;

@@ -4,6 +4,7 @@ import Typography from '@mui/material/Typography';
 import type { Input } from './fans';
 import type { PlottedPair } from './plot';
 import type { Line } from './run';
+import { stepLabel } from './history';
 
 const variables = 'CDE';
 type Lines = Map<string, Line>;
@@ -75,15 +76,20 @@ function Result({ check }: { check: Check }) {
   return <>{check.third ? 'This pair also determines ' + check.third + '.' : 'Both ties have minimum cost.'} Record one contact.</>;
 }
 
-export function PowerCheck({ check, lines, group }: { check: Check; lines: Lines; group: Input }) {
+export function PowerCheck({ check, lines, group, number }: { check: Check; lines: Lines; group: Input; number: number }) {
   return <Box sx={{ pl: 1, borderLeft: 2, borderColor: check.kind === 'pair' ? 'primary.main' : 'divider' }}>
     <Typography variant="caption" sx={{ fontWeight: 600 }}>
-      {check.side === 'unit' ? 'Unit comparison' : check.side === 'high' ? 'High end' : 'Low end'}
+      Check {number} · {check.side === 'unit' ? 'Unit comparison' : check.side === 'high' ? 'High end' : 'Low end'}
       {check.edge && ' · carried by ' + check.edge}
       {check.retired > 0 && (' · ' + (check.retired === 1 ? 'one retired front' : 'two retired fronts'))}
     </Typography>
     <SharedPowers pair={check.pair} group={group} lines={lines} upper={check.upper} outside={check.kind === 'gap'} />
     <Typography variant="body2"><Result check={check} /></Typography>
+    {check.nextEnd !== undefined && <Typography variant="caption" color="text.secondary">
+      {check.nextEnd
+        ? 'The ' + check.side + ' end is now ' + check.nextEnd.join(' / ') + '.'
+        : 'This closes the interval.'}
+    </Typography>}
   </Box>;
 }
 
@@ -160,7 +166,9 @@ export function PairDetails({ record, lines, group, showPowers }: {
         {record.pair.join(' / ')} · ({record.point.join(', ')}) · age {record.age}
       </Typography>
       {record.contact && <Typography component="div" variant="caption" color="text.secondary">
-        {contactLabel(record.contact)}
+        <strong>{record.seenAt === undefined ? 'New point'
+          : record.seenAt === record.step ? 'Same point on this cut'
+          : 'First seen at ' + stepLabel(record.seenAt)}</strong> · {contactLabel(record.contact)}
       </Typography>}
       {showPowers && (record.pair.length === 3
         ? <Box component="details" sx={{ fontSize: 13 }}>

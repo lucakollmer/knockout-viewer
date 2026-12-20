@@ -49,8 +49,13 @@ function StageGuide({ state }: { state: PlottedState }) {
     <p>A cut removes one label. It can record zero, one or two contacts. Several contacts can share a point.</p>
     <p>Unit cuts preserve integral strengths. If they run out with at least four labels and two fan origins left,
       the full equations restore the strengths and allow fractions.</p>
-    <p>Each full cut checks up to two eligible ends of the original power intervals. A comparison can travel
-      on a surviving edge after a front retires. High and low refer to the shared powers.</p>
+    <p>Each full cut checks up to two pairs from the ends of the original power intervals. A pair becomes
+      eligible when one front has been cut or the two are neighbours. High and low refer to the shared powers.</p>
+    <p>At the high end, cross off the larger power. At the low end, cross off the front whose next higher
+      power comes first. Cross off both on a tie. This advances the interval even if the pair gives no contact.</p>
+    <p>In Strength history the numbers mark the pairs checked during a cut. The small powers below the strengths
+      show what remains afterwards. A ray can lose its strength and still have a power to compare.
+      Select its cell to see the opposite interval and the edge carrying it.</p>
     <p>First and Last choose both pivots and interval ends in the indicated order. Largest power chooses the
       largest shared exponent at a pivot, breaking ties and taking ends in first order. Random draws both choices.</p>
     <p>A contact records enough ratios to determine all original fronts at that point. A pair with a unique
@@ -296,7 +301,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             <SharedPowers {...state.frame.comparison} lines={byId} group={group}
               outside={state.frame.comparison.outside ?? state.frame.kind === 'exchange'} />
           </Box>}
-          {state.frame.checks?.map((check, i) => <PowerCheck key={step + '-' + i} check={check} lines={byId} group={group} />)}
+          {state.frame.checks?.map((check, i) => <PowerCheck key={step + '-' + i} number={i + 1} check={check} lines={byId} group={group} />)}
           {stage && <Typography variant="caption" color="text.secondary">
             Interval bound · {state.frame.remaining}
             {!terminal && (state.frame.nextPhase === 'unit' ? ' · Next cut uses the unit rule' : ' · Next cut uses the full rule')}
@@ -320,7 +325,10 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
         </Stack>
         {stage && <Box sx={{ minWidth: 0, alignSelf: 'start', mx: 1.5, mb: 1.5, p: 1,
           bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere' }}>
-          <Typography variant="caption" sx={{ fontWeight: 700 }}>Contacts at this step</Typography>
+          <Typography variant="caption" sx={{ fontWeight: 700 }}>
+            Contacts at this step{step > 0 && ' · ' + count(state.frame.fresh.length, 'contact') + ' · ' +
+              count(state.frame.fresh.filter(p => p.seenAt === undefined).length, 'new point')}
+          </Typography>
           {state.frame.fresh.length ? <Box sx={{ display: 'grid', gap: 1, pt: 0.5,
             gridTemplateColumns: 'repeat(auto-fit, minmax(min(255px, 100%), 1fr))' }}>
             {state.frame.fresh.map(p => <PairDetails key={step + '-' + p.pair.join()}
@@ -332,7 +340,8 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
       </Box>}
       {state && <Box sx={{ '& > details': { borderTop: 1, borderColor: 'divider' },
         '& > details > summary': { px: 1.5, py: 1.25, typography: 'body2', fontWeight: 600, cursor: 'pointer' } }}>
-        <StrengthTable history={state.history} seek={seek} disabled={busy || !!error} active={active} />
+        <StrengthTable history={state.history} powers={state.powerHistory} lines={byId}
+          seek={seek} disabled={busy || !!error} active={active} />
         <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)}>
           <summary>{stage ? 'Contact history' : 'Pair history'} ({state.ledger.length})</summary>
           <Box sx={{ px: 1.5, pb: 1, maxHeight: 310, overflowY: 'auto' }}>

@@ -1,21 +1,92 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
-import { changeAt, stepLabel, type StrengthHistory } from './history';
+import { carriedBy, changeAt, stepLabel, type Column, type PowerRow, type StrengthHistory } from './history';
+import type { Line } from './run';
 
-const height = 35, stepWidth = 100, overscan = 3;
+const stepWidth = 100, overscan = 3;
+const variables = 'CDE';
 
-export default function StrengthTable({ history, seek, disabled, active }: {
+function power(line: Line, index: number) {
+  const exponent = line.powers[index];
+  return <span key={index}>{variables[index]}{exponent !== '1' && <sup>{exponent}</sup>}</span>;
+}
+
+function RayCell({ line, row, column, step, value, selected, select }: {
+  line: Line; row: PowerRow; column: number; step: number; value: string | null;
+  selected: boolean; select: () => void;
+}) {
+  const carried = carriedBy(row, column);
+  const checks = row.checks.flatMap((c, i) => c.pair.includes(line.id) ? [i + 1] : []);
+  const label = [
+    line.id, stepLabel(step), value === null ? 'no strength' : 'strength ' + value,
+    ...checks.map(n => 'check ' + n),
+    ...carried.map(({ variable: v }) => 'carrying ' + variables[v] + ' to power ' + line.powers[v]),
+  ].join(', ');
+  return <button aria-pressed={selected} aria-label={label} title={label} onClick={select}>
+    <span className="value">{value ?? '—'}{checks.map(n => <b className="check" key={n}>{n}</b>)}</span>
+    <span className="powers">{carried.map(({ variable }) => power(line, variable))}</span>
+  </button>;
+}
+
+function RayDetails({ line, row, lines, columns, column, step, close }: {
+  line: Line; row: PowerRow; lines: Map<string, Line>; columns: Column[]; column: number; step: number; close: () => void;
+}) {
+  const carried = carriedBy(row, column);
+  const [since, value] = changeAt(columns[column], step);
+  const name = (i: number) => columns[i].id;
+  return <Box role="region" aria-label="Ray details" sx={{ borderTop: 1, borderColor: 'divider',
+    px: 1.5, py: 0.75, fontSize: 13, lineHeight: 1.7, overflowWrap: 'anywhere', '& sup': { lineHeight: 0 } }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+      <strong>{line.id} · {stepLabel(step)} · {value === null
+        ? since === step ? 'Cut this step' : 'Cut at ' + stepLabel(since)
+        : 'Strength ' + value}</strong>
+      <Button size="small" onClick={close}>Close</Button>
+    </Box>
+    {row.checks.map((check, i) => {
+      if (!check.pair.includes(line.id)) return null;
+      const [a, b] = check.pair.map(id => lines.get(id)!);
+      const shared = 3 - a.vertex - b.vertex;
+      return <div key={i}>
+        Check {i + 1} · {a.id} ({power(a, shared)}) and {b.id} ({power(b, shared)}) · {check.kind === 'pair' ? 'Contact'
+        : check.kind === 'compound' ? check.waiting ? 'Waiting for the other pairs' : 'Compound contact'
+        : check.kind === 'gap' ? 'No overlap' : check.kind === 'rejected' ? 'Cheaper substitute' : 'Redundant pair'}
+      </div>;
+    })}
+    {carried.map(({ variable, opposite: [a, b], edge }) => <div key={variable}>
+      <strong>{power(line, variable)}</strong> remains · Opposite {a === b ? 'ray' : 'rays'} {name(a)}
+      {a !== b && ' to ' + name(b)} · Carried by {edge.map(name).join(' / ')}
+    </div>)}
+    {!carried.length && <div>No powers remain to compare for {line.id}.</div>}
+  </Box>;
+}
+
+export default function StrengthTable({ history, powers, lines, seek, disabled, active }: {
   history: StrengthHistory; seek: (step: number) => void; disabled: boolean; active: boolean;
+  powers?: PowerRow[]; lines: Map<string, Line>;
 }) {
   const { columns, actions } = history;
   const last = actions.length - 1;
+  const [show, setShow] = useState(true);
+  const [focus, setFocus] = useState<{ column: number; step: number }>();
+  const decorated = show && powers !== undefined;
+  const height = decorated ? 50 : 35;
+  const selected = focus && Math.min(last, focus.step);
+  const selectedLine = focus && lines.get(columns[focus.column]?.id);
   const scroller = useRef<HTMLDivElement>(null);
   const [window, setWindow] = useState({ top: 0, left: 0, width: 0 });
   const measure = () => {
     const el = scroller.current!;
     setWindow({ top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth });
   };
+  useLayoutEffect(() => {
+    // Follow the inspected ray during playback. Inspecting an earlier row
+    // alone does not rewind the calculation.
+    setFocus(f => f && f.step !== last ? { column: f.column, step: last } : f);
+  }, [last]);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(measure);
     observer.observe(scroller.current!);
@@ -26,11 +97,11 @@ export default function StrengthTable({ history, seek, disabled, active }: {
     const el = scroller.current!;
     el.scrollTop = el.scrollHeight;
     measure();
-  }, [last, active]);
+  }, [last, active, height]);
 
   // Keep the header and step labels pinned. For large fans, mount just the
   // nearby rows and columns. Spacer cells keep the scroll extent unchanged.
-  const width = columns[0]?.id.includes(' · ') ? 96 : 68;
+  const width = columns[0]?.id.includes(' · ') ? 96 : decorated ? 76 : 68;
   const firstCol = Math.max(0, Math.floor(window.left / width) - overscan);
   const endCol = Math.min(columns.length, Math.ceil((window.left + window.width) / width) + overscan);
   const visible = columns.slice(firstCol, endCol);
@@ -44,9 +115,15 @@ export default function StrengthTable({ history, seek, disabled, active }: {
 
   return (
     <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'baseline', px: 1.5, py: 1 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, alignItems: 'center', px: 1.5, py: 0.75 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>Strength history</Typography>
-        <Typography variant="caption" color="text.secondary">Changes in bold · — inactive</Typography>
+        {powers && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
+          onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Carried powers</Typography>} />}
+        <Typography variant="caption" color="text.secondary">Changes in bold · — no strength</Typography>
+        {decorated && <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+          Matching circles mark the two rays in each check. Powers below a strength or dash remain after the cut.
+          Select a ray cell to see what carries over.
+        </Typography>}
       </Box>
       <Box ref={scroller} onScroll={measure} tabIndex={0} role="region" aria-label="Scroll strength history"
         sx={{ maxHeight: height * 6 + 1 + 'px', overflow: 'auto', overflowAnchor: 'none',
@@ -56,12 +133,20 @@ export default function StrengthTable({ history, seek, disabled, active }: {
           '& thead th': { top: 0, boxShadow: theme => 'inset 0 -1px ' + theme.palette.divider },
           '& th:first-of-type': { left: 0, borderRight: 1, borderColor: 'divider' },
           '& thead th:first-of-type': { zIndex: 2 },
-          '& tr[aria-current] td, & tr[aria-current] button': { bgcolor: 'action.selected' },
+          '& tr[aria-current] td, & tr[aria-current] th button': { bgcolor: 'action.selected' },
           '& button': { color: 'primary.main', border: 0, bgcolor: 'transparent', font: 'inherit',
-            cursor: 'pointer', width: '100%', height: height - 1, outlineOffset: '-2px', '&:hover': { bgcolor: 'action.hover' } },
+            p: 0, cursor: 'pointer', width: '100%', height: height - 1, outlineOffset: '-2px', '&:hover': { bgcolor: 'action.hover' } },
+          '& th small': { display: 'block', fontWeight: 400, fontSize: 12, color: 'text.secondary' },
+          '& td button': { color: 'inherit', display: 'block' },
+          '& td button[aria-pressed=true]': { outline: '2px solid', outlineColor: 'primary.main' },
           '& td[data-changed]': { fontWeight: 800, color: 'primary.main' },
           '& td[data-inactive]': { color: 'text.secondary' },
-          '& td span': { display: 'block', overflowX: 'auto', scrollbarWidth: 'thin' },
+          '& .value, & .powers': { display: 'block', lineHeight: '20px', overflowX: 'auto', scrollbarWidth: 'none' },
+          '& .check': { display: 'inline-block', textAlign: 'center', verticalAlign: '1px', ml: '3px',
+            borderRadius: '50%', fontSize: 11, width: 16, lineHeight: '16px', bgcolor: 'primary.main', color: 'primary.contrastText' },
+          '& .powers': { height: 20, color: 'text.secondary', fontSize: 12, fontWeight: 500, '& sup': { lineHeight: 0 },
+            '& span + span': { ml: '7px' } },
+          '& td[data-inactive] .powers': { color: 'primary.main', fontWeight: 700 },
         }}>
         <table aria-label="Strength history" aria-rowcount={actions.length + 1} aria-colcount={columns.length + 1}
           style={{ width: stepWidth + columns.length * width }}>
@@ -82,15 +167,20 @@ export default function StrengthTable({ history, seek, disabled, active }: {
             {actions.slice(firstRow, endRow).map((action, i) => {
               const step = firstRow + i;
               return <tr key={step} aria-rowindex={step + 2} aria-current={step === last ? 'step' : undefined}>
-                <th scope="row"><button disabled={disabled} title={action} onClick={() => seek(step)}>
-                  {stepLabel(step)}
+                <th scope="row"><button disabled={disabled} title={action} aria-label={stepLabel(step)} onClick={() => seek(step)}>
+                  {stepLabel(step)}{decorated && step > 0 && <small>{action}</small>}
                 </button></th>
                 {left > 0 && <td aria-hidden="true" />}
                 {visible.map((c, j) => {
                   const [since, value] = changeAt(c, step);
+                  const column = firstCol + j;
+                  const line = decorated && lines.get(c.id);
+                  const picked = focus?.column === column && selected === step;
                   return <td key={c.id} aria-colindex={firstCol + j + 2} data-inactive={value === null || undefined}
                     data-changed={(step > 0 && step === since) || undefined} title={c.id + ' · ' + (value ?? 'inactive')}>
-                    <span>{value ?? '—'}</span>
+                    {line && powers ? <RayCell line={line} row={powers[step]} column={column} step={step} value={value}
+                      selected={picked} select={() => setFocus(picked ? undefined : { column, step })} />
+                      : <span className="value" style={decorated ? { paddingBottom: 20 } : undefined}>{value ?? '—'}</span>}
                   </td>;
                 })}
                 {right > 0 && <td aria-hidden="true" />}
@@ -100,6 +190,8 @@ export default function StrengthTable({ history, seek, disabled, active }: {
           </tbody>
         </table>
       </Box>
+      {decorated && focus && selectedLine && selected !== undefined && <RayDetails line={selectedLine}
+        row={powers[selected]} lines={lines} columns={columns} column={focus.column} step={selected} close={() => setFocus(undefined)} />}
     </Box>
   );
 }

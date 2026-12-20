@@ -1,9 +1,23 @@
 import type { Frame } from './guard';
+import type { Check, OpenInterval } from './intervals';
 
 export const stepLabel = (index: number) => index === 0 ? 'Step 1' : 'Step 2.' + index;
 type Change = readonly [step: number, strength: string | null];
 export type Column = { id: string; changes: Change[] };
 export type StrengthHistory = { actions: string[]; columns: Column[] };
+
+// Keep at most three pairs of intervals and two checks per row. Membership
+// is evaluated for the visible cells, even after a strength disappears.
+export type PowerRow = {
+  open: OpenInterval[];
+  checks: Pick<Check, 'pair' | 'kind' | 'waiting'>[];
+};
+export function carriedBy(row: PowerRow, column: number) {
+  return row.open.flatMap(({ variable, edge, sides }) => {
+    const side = sides.findIndex(([lo, hi]) => lo <= column && column <= hi);
+    return side < 0 ? [] : [{ variable, edge, opposite: sides[1 - side] }];
+  });
+}
 
 // The starting cycle (or interface strips) fixes the column order. Record
 // only transitions, including removal and re-entry during an exchange.

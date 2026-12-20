@@ -1,5 +1,5 @@
 import type { DegreeCertificate } from './degree';
-import type { Check, Contact } from './intervals';
+import type { Check, Contact, OpenInterval } from './intervals';
 import { ONE, abs } from './exact';
 import { type Fans, type Front } from './fans';
 import { Response } from './response';
@@ -14,6 +14,7 @@ export type Frame = {
   strengths: [string, string][];
   fresh: Proposal[];
   checks?: Check[];
+  openIntervals?: OpenInterval[];
   remaining?: number;
   phase?: 'unit' | 'full';
   nextPhase?: 'unit' | 'full';

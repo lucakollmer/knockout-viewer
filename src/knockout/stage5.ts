@@ -104,6 +104,7 @@ export function* stage5(f: Fans, order: Schedule): Generator<Frame> {
     if (!moves.length && remaining) throw new Error('A power interval is unfinished at the stop.');
     yield {
       ...frame, strengths: live.map(j => [id(j), String(b[j])]), terminal: !moves.length,
+      openIntervals: intervals.open(),
       choices: moves.map(m => id(m.p)), remaining, nextPhase: raw ? 'full' : 'unit', selection,
     };
     if (!moves.length) return;

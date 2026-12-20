@@ -1,4 +1,4 @@
-import { appendStrengths, type StrengthHistory } from './history';
+import { appendStrengths, type PowerRow, type StrengthHistory } from './history';
 import { abs } from './exact';
 import { Fans, type Input } from './fans';
 import { guard, type Frame, type Proposal } from './guard';
@@ -14,6 +14,7 @@ export type State = {
   cuts: number;
   frame: Frame;
   history: StrengthHistory;
+  powerHistory?: PowerRow[];
   ledger: (Proposal & { step: number })[];
 };
 export type Reply = { type: 'error'; error: string }
@@ -65,13 +66,18 @@ export class LiveRun {
       for (const record of frame.fresh) ledger.push({ ...record, step });
       const cuts: number = (this.state?.cuts ?? 0) + Number(frame.kind === 'cut' || frame.kind === 'cancel');
       const history = appendStrengths(this.state?.history, frame);
-      this.state = { step, cuts, frame, ledger, history };
+      const powerHistory: PowerRow[] | undefined = this.state?.powerHistory ?? (frame.openIntervals ? [] : undefined);
+      if (powerHistory && frame.openIntervals) powerHistory.push({
+        open: frame.openIntervals,
+        checks: (frame.checks ?? []).map(({ pair, kind, waiting }) => ({ pair, kind, waiting })),
+      });
+      this.state = { step, cuts, frame, ledger, history, powerHistory };
     }
     // A worker message copies just the requested state. Do not retain frames
     // visited en route to the requested position.
     const { actions, columns } = this.state.history;
     return {
-      ...this.state, ledger: this.state.ledger.slice(),
+      ...this.state, ledger: this.state.ledger.slice(), powerHistory: this.state.powerHistory?.slice(),
       history: { actions: actions.slice(), columns: columns.map(c => ({ id: c.id, changes: c.changes.slice() })) },
     };
   }

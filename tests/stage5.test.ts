@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { enumerateCanonicalGroupsForModulus, groupRow } from '../src/groupMath';
-import { displayPoint } from '../src/knockout/plot';
+import { carriedBy, changeAt } from '../src/knockout/history';
+import { displayPoint, plotState } from '../src/knockout/plot';
 import { LiveRun } from '../src/knockout/run';
 import { schedules, type Schedule } from '../src/knockout/schedule';
 import { firstHit, records, Visibility } from '../src/knockout/visibility';
@@ -21,6 +22,78 @@ function output(run: LiveRun) {
 }
 
 describe('Stage 5 live computation', () => {
+  it('distinguishes a cut, its checks and genuinely new points at order five', () => {
+    const run = live([5, 4, 1, 1, 1, 2, 4]);
+    const at = (step: number) => plotState(run.seek(step), run.config.input).frame;
+    expect(at(3)).toMatchObject({
+      title: 'Cut C1', fresh: [],
+      checks: [
+        { pair: ['C1', 'D4'], kind: 'redundant', third: 'E1', possibilities: '2' },
+        { pair: ['C1', 'D3'], kind: 'rejected', witness: { cost: '7/6' } },
+      ],
+    });
+    const fourth = at(4);
+    expect(fourth.title).toBe('Cut E1');
+    expect(fourth.checks).toMatchObject([
+      { pair: ['D4', 'E1'], nextEnd: ['D3', 'E1'], edge: 'DE / C2' },
+      { pair: ['D3', 'E1'], nextEnd: ['D2', 'E1'], edge: 'DE / C2' },
+    ]);
+    expect(fourth.fresh.map(p => [p.point.join(), p.seenAt])).toEqual([['1,2,4', 2], ['2,4,3', undefined]]);
+    expect(at(5).fresh.map(p => [p.point.join(), p.seenAt])).toEqual([['4,3,1', undefined], ['3,6,2', undefined]]);
+    expect(at(6).fresh.map(p => p.seenAt)).toEqual([5, 5]);
+    expect(at(4)).toEqual(fourth);
+  });
+
+  it('keeps the original powers in a retired column until each interval closes', () => {
+    const run = live([5, 4, 1, 1, 1, 2, 4]);
+    const halfway = run.seek(4);
+    const { history, powerHistory } = run.seek(Infinity);
+    const e = history.columns.findIndex(c => c.id === 'E1');
+    const id = (i: number) => history.columns[i].id;
+    const powers = run.diagram().find(l => l.id === 'E1')!.powers;
+    const trace = (step: number) => carriedBy(powerHistory![step], e).map(({ variable, opposite, edge }) =>
+      ['CDE'[variable] + powers[variable], opposite.map(id).join('-'), edge.map(id).join('/')]);
+    expect(changeAt(history.columns[e], 3)[1]).toBe('1');
+    expect(changeAt(history.columns[e], 4)).toEqual([4, null]);
+    expect(trace(3)).toEqual([['C2', 'D2-D4', 'DE/E1'], ['D1', 'C2-C2', 'E1/C2']]);
+    expect(trace(4)).toEqual([['C2', 'D2-D2', 'DE/C2'], ['D1', 'C2-C2', 'DE/C2']]);
+    expect(trace(5)).toEqual([['D1', 'C2-C2', 'DE/C2']]);
+    expect(trace(6)).toEqual([]);
+    expect(halfway.powerHistory).toHaveLength(5);
+    expect(run.seek(4)).toEqual(halfway);
+    expect(new LiveRun({ ...run.config, algorithm: 'BPG1' }).seek(2).powerHistory).toBeUndefined();
+  });
+
+  it('tracks only live carrier edges and accounts for the complete interval bound', () => {
+    for (const input of [[14, 3, 1, 1, 2, 3, 5], [6, 2, 1, 1, 1, 1, 3], [10, 1, 2, 3, 1, 2, 5]]) {
+      for (const order of orders) {
+        const run = live(input, order);
+        for (let step = 0; ; step++) {
+          const { frame, powerHistory, history } = run.seek(step);
+          const { open, checks } = powerHistory![step];
+          expect(checks.map(c => c.pair)).toEqual((frame.checks ?? []).map(c => c.pair));
+          expect(open.length).toBeLessThanOrEqual(3);
+          let bound = 0;
+          for (const { sides, edge, variable } of open) {
+            const [left, right] = edge.map(i => history.columns[i].id);
+            const cycle = frame.strengths.map(([id]) => id);
+            expect(cycle).toContain(left);
+            expect(cycle[(cycle.indexOf(left) + 1) % cycle.length]).toBe(right);
+            for (const [lo, hi] of sides) {
+              bound += hi - lo + 1;
+              for (let i = lo; i <= hi; i++) {
+                expect(run.fans.tokens[i].row[variable]).toBeTruthy();
+              }
+            }
+            bound--;
+          }
+          expect(bound).toBe(frame.remaining);
+          if (frame.terminal) break;
+        }
+      }
+    }
+  });
+
   it('recovers the order-five missing point under every viewer schedule', () => {
     const input = [5, 4, 1, 1, 1, 2, 4];
     const expected = output(live(input));

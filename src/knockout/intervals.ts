@@ -12,6 +12,7 @@ export type Check = {
   kind: 'gap' | 'pair' | 'compound' | 'redundant' | 'rejected';
   retired: number;
   edge?: string;
+  nextEnd?: string[] | null;
   upper: string | null;
   witness?: Witness;
   possibilities?: string;
@@ -19,6 +20,13 @@ export type Check = {
   third?: string;
 };
 type Card = { left: number; right: number; a: number; b: number; c: number; d: number };
+// All positions refer to the original token order, also used by the strength
+// table. The carrying edge and the two original intervals are independent.
+export type OpenInterval = {
+  variable: number;
+  edge: [number, number];
+  sides: [[number, number], [number, number]];
+};
 const nonempty = (w: Card) => w.a <= w.b && w.d <= w.c;
 const tip = (w: Card, high: boolean) => high ? [w.b, w.d] : [w.a, w.c];
 
@@ -46,6 +54,16 @@ export class Intervals {
 
   remaining() {
     return this.cards.reduce((n, w) => n + (nonempty(w) ? w.b - w.a + w.c - w.d + 1 : 0), 0);
+  }
+
+  open(): OpenInterval[] {
+    const result: OpenInterval[] = [];
+    this.cards.forEach((w, i) => {
+      if (nonempty(w)) result.push({
+        variable: (i + 2) % 3, edge: [w.left, w.right], sides: [[w.a, w.b], [w.d, w.c]],
+      });
+    });
+    return result;
   }
 
   private joined(a: number, b: number) {
@@ -146,9 +164,10 @@ export class Intervals {
         const { i, high } = options[select(options.length)];
         const [x, y] = tip(this.cards[i], high);
         this.remove(i, high);
-        const { left, right } = this.cards[i];
+        const card = this.cards[i];
         checks.push({ ...this.compare(x, y, high ? 'high' : 'low', fresh),
-          edge: tokens[left].id + ' / ' + tokens[right].id });
+          edge: tokens[card.left].id + ' / ' + tokens[card.right].id,
+          nextEnd: nonempty(card) ? tip(card, high).map(j => tokens[j].id).sort() : null });
       }
       if (this.remaining() > 2 * (this.live.size - 3)) throw new Error('Unfinished power intervals.');
     } else if (tokens[l].vertex < 0 || tokens[r].vertex < 0) {
