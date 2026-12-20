@@ -8,7 +8,7 @@ self.onmessage = ({ data }: MessageEvent<Command>) => {
     if (data.type === 'start') {
       run = new LiveRun(data.config);
       reply({ type: 'diagram', lines: run.diagram(), reference: run.reference });
-      reply({ type: 'state', state: run.seek(0) });
+      reply({ type: 'state', state: run.seek(data.step ?? 0) });
     } else if (run) {
       reply({ type: 'state', state: run.seek(data.step) });
     }

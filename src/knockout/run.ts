@@ -4,9 +4,10 @@ import { Fans, type Input } from './fans';
 import { guard, type Frame, type Proposal } from './guard';
 import { Old, SPK1, referenceAvailable } from './compare';
 import type { Algorithm, Schedule } from './schedule';
+import { stage5 } from './stage5';
 
 export type Configuration = { input: Input; algorithm: Algorithm; schedule: Schedule };
-export type Command = { type: 'start'; config: Configuration } | { type: 'seek'; step: number };
+export type Command = { type: 'start'; config: Configuration; step?: number } | { type: 'seek'; step: number };
 export type Line = { id: string; vertex: number; direction: string[]; powers: string[] };
 export type State = {
   step: number;
@@ -37,6 +38,7 @@ export class LiveRun {
 
   private start() {
     const { algorithm, schedule } = this.config;
+    if (algorithm === 'Stage5') return stage5(this.fans, schedule);
     if (algorithm === 'SPK1') return SPK1(this.fans, schedule);
     if (algorithm === 'Old') return Old(this.fans, schedule);
     return guard(this.fans, schedule, algorithm === 'BPG1');

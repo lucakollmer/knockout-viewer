@@ -1,10 +1,11 @@
 import type { DegreeCertificate } from './degree';
+import type { Check, Contact } from './intervals';
 import { ONE, abs } from './exact';
 import { type Fans, type Front } from './fans';
 import { Response } from './response';
 import { type Schedule, seededChoice } from './schedule';
 
-export type Proposal = { pair: string[]; degree: DegreeCertificate; age: string };
+export type Proposal = { pair: string[]; degree: DegreeCertificate; age: string; contact?: Contact };
 export type Frame = {
   kind: 'initial' | 'cut' | 'exchange' | 'cancel';
   title: string;
@@ -12,8 +13,16 @@ export type Frame = {
   focus: string[];
   strengths: [string, string][];
   fresh: Proposal[];
+  checks?: Check[];
+  remaining?: number;
+  phase?: 'unit' | 'full';
+  nextPhase?: 'unit' | 'full';
+  pivotStrength?: string;
+  restored?: { name: string; before: string; after: string }[];
+  win?: { front: string; against: string; first: boolean };
+  selection?: string;
   changes?: { name: string; before: string; after: string; loss: string }[];
-  comparison?: { pair: string[]; upper?: string | null };
+  comparison?: { pair: string[]; upper?: string | null; outside?: boolean };
   choices?: string[];
   blocked?: string[];
   terminal?: boolean;

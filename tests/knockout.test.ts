@@ -104,7 +104,7 @@ describe('Knockout playback', () => {
   });
 
   it('emits certified ages without point coordinates in every calculation mode', () => {
-    for (const algorithm of ['BPG1', 'SG1', 'SPK1', 'Old'] as const) {
+    for (const algorithm of ['Stage5', 'BPG1', 'SG1', 'SPK1', 'Old'] as const) {
       const result = run(seven, algorithm).seek(Infinity);
       expect(result.ledger.length).toBeGreaterThan(0);
       for (const pair of result.ledger) {
@@ -121,7 +121,7 @@ describe('Knockout playback', () => {
   });
 
   it('reconstructs every strength, including gaps and re-entry, after jumping to End', () => {
-    for (const algorithm of ['BPG1', 'SG1', 'SPK1', 'Old'] as const) {
+    for (const algorithm of ['Stage5', 'BPG1', 'SG1', 'SPK1', 'Old'] as const) {
       const input = algorithm === 'BPG1' ? [116, 11, 9, 1, 23, 78, 89] : seven;
       const live = run(input, algorithm, 'last');
       const start = live.seek(0);

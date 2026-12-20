@@ -1,3 +1,4 @@
+import type { Check, Contact, Sector } from './intervals';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import type { Input } from './fans';
@@ -57,6 +58,60 @@ export function SharedPowers({ pair, lines, group, upper, outside = false }: {
   );
 }
 
+
+function Power({ index, n }: { index: number; n: bigint }) {
+  return n === 0n ? null : <>{variables[index]}{n !== 1n && <sup>{String(n)}</sup>}</>;
+}
+
+function Result({ check }: { check: Check }) {
+  const w = check.witness;
+  if (w) return <>A cheaper substitute rules this pair out.{' '}
+    <strong>{w.i + w.j === 0n ? '1' : <><Power index={w.x} n={w.i} /><Power index={w.y} n={w.j} /></>}</strong>
+    {' '}has the same character as <strong><Power index={w.z} n={w.h} /></strong> and costs {w.cost} instead of {String(w.h)} when {variables[w.z]} costs 1.</>;
+  if (check.kind === 'gap') return <>The power intervals do not overlap. Skip this pair.</>;
+  if (check.kind === 'redundant') return <>This pair leaves {check.possibilities} possible values for {check.third}. Another pair determines all three fronts.</>;
+  if (check.kind === 'compound') return <>This pair leaves {check.possibilities} choices for {check.third}. No pair determines all three fronts. {check.waiting
+    ? 'Wait for the other comparisons.' : 'This last comparison closes one compound contact.'}</>;
+  return <>{check.third ? 'This pair also determines ' + check.third + '.' : 'Both ties have minimum cost.'} Record one contact.</>;
+}
+
+export function PowerCheck({ check, lines, group }: { check: Check; lines: Lines; group: Input }) {
+  return <Box sx={{ pl: 1, borderLeft: 2, borderColor: check.kind === 'pair' ? 'primary.main' : 'divider' }}>
+    <Typography variant="caption" sx={{ fontWeight: 600 }}>
+      {check.side === 'unit' ? 'Unit comparison' : check.side === 'high' ? 'High end' : 'Low end'}
+      {check.edge && ' · carried by ' + check.edge}
+      {check.retired > 0 && (' · ' + (check.retired === 1 ? 'one retired front' : 'two retired fronts'))}
+    </Typography>
+    <SharedPowers pair={check.pair} group={group} lines={lines} upper={check.upper} outside={check.kind === 'gap'} />
+    <Typography variant="body2"><Result check={check} /></Typography>
+  </Box>;
+}
+
+function SectorList({ sectors }: { sectors: Sector[] }) {
+  return <Box component="details" sx={{ fontSize: 13, lineHeight: 1.6 }}>
+    <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main', py: 0.25 }}>
+      What the fronts determine
+    </Box>
+    Fix each pair of ratios. The counts show how many possibilities remain for the original fronts
+    and for the full configuration.
+    <Box component="table" sx={{ width: '100%', my: 0.5, '& th, & td': { textAlign: 'right', px: 0.25 },
+      '& :is(th,td):first-of-type': { textAlign: 'left' } }}>
+      <thead><tr><th>Fixed pair</th><th>Original</th><th>All characters</th></tr></thead>
+      <tbody>{sectors.map(s => <tr key={s.pair.join()}>
+        <td>{s.pair.join(' / ')}</td><td>{s.possibilities}</td><td>{s.index}</td>
+      </tr>)}</tbody>
+    </Box>
+    A pair earns a contact if it determines the original fronts uniquely. If no pair suffices,
+    the three fronts together earn one compound contact. A full corner requires a unique configuration across all characters.
+  </Box>;
+}
+
+function contactLabel(contact: Contact) {
+  if (contact.kind === 'boundary') return 'Boundary occurrence';
+  if (contact.kind === 'compound') return 'Compound contact';
+  return contact.sectors[0].index === '1' ? 'Pair · full corner' : 'Pair · extra walls in the full fan';
+}
+
 function tuple(row: bigint[]) { return '(' + row.join(', ') + ')'; }
 
 function combination(a: bigint, b: bigint) {
@@ -104,7 +159,16 @@ export function PairDetails({ record, lines, group, showPowers }: {
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
         {record.pair.join(' / ')} · ({record.point.join(', ')}) · age {record.age}
       </Typography>
-      {showPowers && <SharedPowers pair={record.pair} lines={lines} group={group} />}
+      {record.contact && <Typography component="div" variant="caption" color="text.secondary">
+        {contactLabel(record.contact)}
+      </Typography>}
+      {showPowers && (record.pair.length === 3
+        ? <Box component="details" sx={{ fontSize: 13 }}>
+            <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main', py: 0.25 }}>All three shared powers</Box>
+            {record.contact?.sectors.map(s => <SharedPowers key={s.pair.join()} pair={s.pair} lines={lines} group={group} />)}
+          </Box>
+        : <SharedPowers pair={record.pair} lines={lines} group={group} />)}
+      {record.contact && record.contact.sectors.length > 0 && <SectorList sectors={record.contact.sectors} />}
       <AgeCalculation record={record} />
     </Box>
   );

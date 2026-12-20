@@ -9,8 +9,8 @@ import Typography from '@mui/material/Typography';
 import type { GroupRow } from '../groupMath';
 import Diagram from './Diagram';
 import { stepLabel } from './history';
-import { plotState } from './plot';
-import { PairDetails, SharedPowers } from './PairDetails';
+import { plotState, type PlottedState } from './plot';
+import { PairDetails, PowerCheck, SharedPowers } from './PairDetails';
 import StrengthTable from './StrengthTable';
 import { type Algorithm, type Schedule, schedules } from './schedule';
 import type { Command, Line, Reply, State } from './run';
@@ -23,9 +23,60 @@ const divider = { borderBottom: 1, borderColor: 'divider' } as const;
 
 function count(n: number, label: string) { return n + ' ' + label + (n === 1 ? '' : 's'); }
 
+function Totals({ state, algorithm }: { state: PlottedState; algorithm: Algorithm }) {
+  const { cuts, ledger } = state;
+  const points = new Set(ledger.map(p => p.point.join())).size;
+  if (algorithm !== 'Stage5') return <Typography variant="caption" color="text.secondary">
+    {count(cuts, algorithm === 'SPK1' ? 'cancellation' : 'cut')} · {count(ledger.length, 'pair')} · {count(points, 'distinct point')}
+  </Typography>;
+  const boundary = ledger.filter(p => p.contact?.kind === 'boundary').length;
+  const compound = ledger.filter(p => p.contact?.kind === 'compound').length;
+  const full = ledger.filter(p => p.contact?.kind === 'pair' && p.contact.sectors[0].index === '1').length;
+  return <Box sx={{ fontSize: 13, lineHeight: 1.65 }}>
+    <strong>{count(cuts, 'cut')} · {count(ledger.length, 'contact')} · {count(points, 'distinct point')}</strong>
+    <Box sx={{ color: 'text.secondary' }}>
+      {count(ledger.length - compound - boundary, 'pair')} · {compound} compound · {boundary} boundary
+      {' · '}{count(full, 'full corner')}
+    </Box>
+  </Box>;
+}
+
+function StageGuide({ state }: { state: PlottedState }) {
+  const { frame } = state;
+  return <Box component="details" sx={{ fontSize: 13, lineHeight: 1.55,
+    '& p': { my: 0.6 }, '& summary': { color: 'primary.main', cursor: 'pointer' } }}>
+    <summary>How to read Stage 5</summary>
+    <p>A cut removes one label. It can record zero, one or two contacts. Several contacts can share a point.</p>
+    <p>Unit cuts preserve integral strengths. If they run out with at least four labels and two fan origins left,
+      the full equations restore the strengths and allow fractions.</p>
+    <p>Each full cut checks up to two eligible ends of the original power intervals. A comparison can travel
+      on a surviving edge after a front retires. High and low refer to the shared powers.</p>
+    <p>First and Last choose both pivots and interval ends in the indicated order. Largest power chooses the
+      largest shared exponent at a pivot, breaking ties and taking ends in first order. Random draws both choices.</p>
+    <p>A contact records enough ratios to determine all original fronts at that point. A pair with a unique
+      configuration across all characters is also a full corner. Repeated boundary occurrences are counted separately.</p>
+    <p>The interval bound is an upper limit on the remaining end comparisons. It can reach zero before cuts stop.</p>
+    {frame.selection && !frame.terminal && <p>Current selection · {frame.selection}</p>}
+  </Box>;
+}
+
+// A bookmark only supplies the inputs to a new computation. Selections
+// made in this page always start from the new group's initial state.
+function bookmark(group: GroupRow) {
+  const params = new URLSearchParams(location.search);
+  if (params.get('group') !== group.id || params.get('view') !== 'knockout') return { step: 0, order: 'first' as const };
+  const order = params.get('schedule') as Schedule;
+  const step = Number(params.get('step'));
+  return { order: schedules('Stage5').includes(order) ? order : 'first' as const,
+    step: Number.isSafeInteger(step) && step > 0 ? step : 0 };
+}
+
 export default function Knockout({ group, active }: { group: GroupRow; active: boolean }) {
-  const [algorithm, setAlgorithm] = useState<Algorithm>('BPG1');
-  const [schedule, setSchedule] = useState<Schedule>('first');
+  const [initial] = useState(() => bookmark(group));
+  const startStep = useRef(initial.step);
+  const [algorithm, setAlgorithm] = useState<Algorithm>('Stage5');
+  const [schedule, setSchedule] = useState<Schedule>(initial.order);
+  const stage = algorithm === 'Stage5';
   const [lines, setLines] = useState<Line[]>([]);
   const byId = useMemo(() => new Map(lines.map(line => [line.id, line])), [lines]);
   const [reference, setReference] = useState(false);
@@ -75,6 +126,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
         setReference(data.reference);
       }
       if (data.type === 'state') {
+        startStep.current = 0;
         // A long drag can outrun the worker. Keep the thumb under the
         // pointer and request only the most recent outstanding position.
         const target = pendingDrag.current;
@@ -89,9 +141,19 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
         if (data.state.frame.terminal) setPlaying(false);
       }
     };
-    w.postMessage({ type: 'start', config: { input: group, algorithm, schedule } } satisfies Command);
+    w.postMessage({ type: 'start', step: startStep.current, config: { input: group, algorithm, schedule } } satisfies Command);
     return () => { w.terminate(); worker.current = null; };
   }, [group, algorithm, schedule, restart, clearDrag]);
+
+  useEffect(() => {
+    if (!active || !calculation || busy || playing || error) return;
+    const url = new URL(location.href);
+    if (stage && step) url.searchParams.set('step', String(step));
+    else url.searchParams.delete('step');
+    if (stage && schedule !== 'first') url.searchParams.set('schedule', schedule);
+    else url.searchParams.delete('schedule');
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }, [active, calculation, busy, playing, error, stage, step, schedule]);
 
   const seek = useCallback((target: number, auto = false) => {
     if (!worker.current) return;
@@ -141,6 +203,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               setAlgorithm(next);
               if (!schedules(next).includes(schedule)) setSchedule('first');
             }}>
+            <option value="Stage5">Stage 5 · Candidate</option>
             <option value="BPG1">BPG1 · Boundary guard</option>
             <option value="SG1">SG1 · Earlier guard</option>
             <option value="SPK1">SPK1 · Shared power</option>
@@ -188,12 +251,16 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
       {error && <Alert severity="warning" action={<Button onClick={() => setRestart(v => v + 1)}>Restart</Button>}>{error}</Alert>}
       {state && <Box sx={{
         display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)',
-        '@container (min-width: 720px)': { gridTemplateColumns: 'minmax(0, 1.55fr) minmax(292px, 1fr)' },
+        '@container (min-width: 720px)': {
+          gridTemplateColumns: 'minmax(0, 1.55fr) minmax(292px, 1fr)',
+          gridTemplateRows: stage ? 'auto 1fr' : 'auto',
+        },
       }}>
         <Diagram group={group} lines={lines} state={state} />
         <Stack spacing={1.25} sx={{ minWidth: 0, px: 1.5, py: 1.25,
           borderTop: 1, borderColor: 'divider', overflowWrap: 'anywhere',
-          '@container (min-width: 720px)': { borderTop: 0, borderLeft: 1, borderColor: 'divider' },
+          '@container (min-width: 720px)': { borderTop: 0, borderLeft: 1, borderColor: 'divider',
+            gridColumn: 2, gridRow: stage ? '1 / span 2' : '1' },
         }}>
           <Box>
             <Box sx={{ ...horizontal, justifyContent: 'space-between' }}>
@@ -204,14 +271,12 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
                 {step ? 'Final state' : 'No eligible moves'}
               </Typography>}
             </Box>
-            <Typography variant="caption" color="text.secondary">
-              {count(state.cuts, algorithm === 'SPK1' ? 'cancellation' : 'cut')} · {count(state.ledger.length, 'pair')} · {count(new Set(state.ledger.map(p => p.point.join())).size, 'distinct point')}
-            </Typography>
+            <Totals state={state} algorithm={algorithm} />
+            {stage && <StageGuide state={state} />}
           </Box>
-          {state.frame.comparison && <Box sx={{ pl: 1, borderLeft: 2, borderColor: 'primary.main' }}>
-            <Typography variant="caption" sx={{ fontWeight: 600 }}>Compared at this step</Typography>
-            <SharedPowers {...state.frame.comparison} lines={byId} group={group} outside={state.frame.kind === 'exchange'} />
-          </Box>}
+          {stage && state.frame.phase && <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {state.frame.phase === 'unit' ? 'Unit' : 'Full'} cut · pivot strength {state.frame.pivotStrength}
+          </Typography>}
           <Typography variant="body2">{state.frame.detail}</Typography>
           {state.frame.changes && <Box sx={{ border: 1, borderRadius: 1, borderColor: 'divider' }}>
             {state.frame.changes.map(row => <Box key={row.name} sx={{ ...horizontal, gap: 0.5, justifyContent: 'space-between', px: 1, py: 0.6,
@@ -220,30 +285,58 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               <Typography variant="body2">{row.before} − {row.loss} = <strong>{row.after}</strong></Typography>
             </Box>)}
           </Box>}
-          {state.frame.choices && <Typography variant="caption" color="text.secondary">
-            Eligible pivots · {state.frame.choices.join(', ')}
+          {!!state.frame.restored?.length && <Box sx={{ typography: 'body2' }}>
+            <strong>Restored strengths</strong> · {state.frame.restored.map(c => c.name + ' ' + c.before + ' → ' + c.after).join(', ')}
+          </Box>}
+          {state.frame.win && <Typography variant="caption" color="text.secondary">
+            {state.frame.win.front} · {state.frame.win.first ? 'first' : 'repeat'} win against {state.frame.win.against}
+          </Typography>}
+          {state.frame.comparison && <Box sx={{ pl: 1, borderLeft: 2, borderColor: 'primary.main' }}>
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>{stage ? 'Pivot neighbours' : 'Compared at this step'}</Typography>
+            <SharedPowers {...state.frame.comparison} lines={byId} group={group}
+              outside={state.frame.comparison.outside ?? state.frame.kind === 'exchange'} />
+          </Box>}
+          {state.frame.checks?.map((check, i) => <PowerCheck key={step + '-' + i} check={check} lines={byId} group={group} />)}
+          {stage && <Typography variant="caption" color="text.secondary">
+            Interval bound · {state.frame.remaining}
+            {!terminal && (state.frame.nextPhase === 'unit' ? ' · Next cut uses the unit rule' : ' · Next cut uses the full rule')}
+          </Typography>}
+          {!!state.frame.choices?.length && <Typography variant="caption" color="text.secondary">
+            {stage ? 'Eligible next pivots' : 'Eligible pivots'} · {state.frame.choices.join(', ')}
           </Typography>}
           {state.frame.blocked?.map(note => <Typography key={note} variant="body2">{note}</Typography>)}
-          <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, px: 1, py: 0.75 }}>
+          {!stage && <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, px: 1, py: 0.75 }}>
             <Typography variant="caption" sx={{ fontWeight: 600 }}>Pairs at this step</Typography>
             {state.frame.fresh.length ? state.frame.fresh.map(p =>
               <Box key={p.pair.join()} sx={{ py: 0.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
                 <PairDetails record={p} lines={byId} group={group}
                   showPowers={p.pair.join() !== state.frame.comparison?.pair.join()} />
               </Box>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
-          </Box>
+          </Box>}
           <Typography variant="caption" color="text.secondary">
-            {algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
+            {stage ? 'Step Two research candidate. Step Three is separate. A contact need not represent an elementary contraction.'
+              : algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
           </Typography>
         </Stack>
+        {stage && <Box sx={{ minWidth: 0, alignSelf: 'start', mx: 1.5, mb: 1.5, p: 1,
+          bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere' }}>
+          <Typography variant="caption" sx={{ fontWeight: 700 }}>Contacts at this step</Typography>
+          {state.frame.fresh.length ? <Box sx={{ display: 'grid', gap: 1, pt: 0.5,
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(255px, 100%), 1fr))' }}>
+            {state.frame.fresh.map(p => <PairDetails key={step + '-' + p.pair.join()}
+              record={p} lines={byId} group={group} showPowers={p.pair.length === 3} />)}
+          </Box> : <Typography variant="body2" color="text.secondary">
+            {step ? 'No new contacts' : terminal ? 'No eligible cuts' : 'Select Next to make the first cut.'}
+          </Typography>}
+        </Box>}
       </Box>}
       {state && <Box sx={{ '& > details': { borderTop: 1, borderColor: 'divider' },
         '& > details > summary': { px: 1.5, py: 1.25, typography: 'body2', fontWeight: 600, cursor: 'pointer' } }}>
         <StrengthTable history={state.history} seek={seek} disabled={busy || !!error} active={active} />
         <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)}>
-          <summary>Pair history ({state.ledger.length})</summary>
+          <summary>{stage ? 'Contact history' : 'Pair history'} ({state.ledger.length})</summary>
           <Box sx={{ px: 1.5, pb: 1, maxHeight: 310, overflowY: 'auto' }}>
-            {state.ledger.length === 0 && <Typography variant="body2">No pairs yet.</Typography>}
+            {state.ledger.length === 0 && <Typography variant="body2">{stage ? 'No contacts yet.' : 'No pairs yet.'}</Typography>}
             {historyOpen && state.ledger.map((p, index) => <Box key={index} sx={{ ...horizontal, ...divider, py: 0.5 }}>
               <Button size="small" disabled={busy || !!error} sx={{ minWidth: 90, textTransform: 'none' }}
                 onClick={() => seek(p.step)}>{stepLabel(p.step)}</Button>
