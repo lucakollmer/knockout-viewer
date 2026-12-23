@@ -26,9 +26,11 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
     const total = mass[0] + mass[1] + mass[2];
     return [0, 1].map(j => mass.reduce((s, x, i) => s + x * corners[i][j], 0) / total);
   };
-  const { frame, ledger, step } = state;
+  const { frame, step } = state;
+  const ledger = [...state.ledger, ...state.observed];
   const active = new Set(frame.strengths.map(([id]) => id.split(' · ').at(-1)));
-  const pivot = frame.kind === 'cut' ? frame.focus[1] : '';
+  const removed = frame.frozen?.cut?.inside ?? (frame.kind === 'cut' ? [frame.focus[1]] : []);
+  const pivot = removed[0];
   const points = new Map(ledger.map(p => [p.point.join(','), p]));
   const edges = new Map<string, { i: number; point: string[]; current: boolean }>();
   for (const p of ledger) for (const front of p.pair) {
@@ -41,7 +43,7 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
   const labels = [];
   for (const id of frame.focus) {
     const line = lines.find(f => f.id === id);
-    if (line && !directions && id !== pivot) continue;
+    if (line && !directions && !removed.includes(id)) continue;
     const start = corners[names.indexOf(id[0])];
     const end = line ? project(line.direction.map((x, i) => line.vertex === i ? '0' : x))
       : corners[names.indexOf(id[1])];
@@ -69,20 +71,20 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
         viewBox="42 4 716 510" sx={{ display: 'block', width: '100%', maxHeight: 'clamp(290px, 49dvh, 550px)' }}>
         <polygon points="400,55 95,470 705,470" stroke={palette.text.secondary} strokeWidth="1.5" fill="none" />
         {lines.map(line => {
-          if (!directions && line.id !== pivot) return null;
+          if (!directions && !removed.includes(line.id)) return null;
           const focus = frame.focus.includes(line.id);
           if (!focus && !active.has(line.id)) return null;
           const [x, y] = corners[line.vertex];
           const [u, v] = project(line.direction.map((a, i) => i === line.vertex ? '0' : a));
           return <line key={line.id} x1={x} y1={y} x2={u} y2={v}
-            stroke={line.id === pivot ? orange : focus ? blue : palette.text.secondary}
+            stroke={removed.includes(line.id) ? orange : focus ? blue : palette.text.secondary}
             strokeOpacity={focus ? 0.9 : 0.45} strokeWidth={focus ? 2.8 : 1.3} strokeDasharray="6 5">
             <title>{line.id} fan direction</title>
           </line>;
         })}
         {(['EC', 'CD', 'DE']).filter(side => frame.focus.includes(side)).map(side => {
           const [x, y] = corners[names.indexOf(side[0])], [u, v] = corners[names.indexOf(side[1])];
-          return <line key={side} x1={x} y1={y} x2={u} y2={v} stroke={pivot === side ? orange : blue} strokeWidth="4" />;
+          return <line key={side} x1={x} y1={y} x2={u} y2={v} stroke={removed.includes(side) ? orange : blue} strokeWidth="4" />;
         })}
         {[...edges.entries()].sort((a, b) => Number(a[1].current) - Number(b[1].current)).map(([key, edge]) => {
           const [x, y] = corners[edge.i], [u, v] = project(edge.point);
@@ -99,14 +101,15 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
           </g>;
         })}
         {labels.map(({ id, x, y }) =>
-          <text key={id} x={x} y={y + 6} textAnchor="middle" fill={pivot === id ? orange : blue}
+          <text key={id} x={x} y={y + 6} textAnchor="middle" fill={removed.includes(id) ? orange : blue}
             fontWeight={700} fontSize="18" style={label}>{id}</text>)}
         {[[400, 35], [75, 493], [725, 493]].map(([x, y], i) =>
           <text key={i} x={x} y={y} textAnchor="middle" fill={palette.text.secondary} style={label} fontSize="21">{names[i]}</text>)}
       </Box>
       <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 1.5, py: 1, textAlign: 'center' }}>
-        Numbers show quotient age. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step’s fronts and {frame.nextPhase ? 'contacts' : 'recorded pairs'}.
-        {pivot && <Box component="span" sx={{ color: orange, fontWeight: 600 }}> Orange marks the {pivot.length === 2 && names.includes(pivot[1]) ? 'side' : 'ray'} removed ({pivot}).</Box>}
+        Numbers show {frame.split || frame.frozen ? 'Knockout age' : 'quotient age'}. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step’s fronts and {frame.nextPhase || frame.split || frame.frozen ? 'contacts' : 'recorded pairs'}.
+        {frame.frozen && removed.length > 0 && <Box component="span" sx={{ color: orange, fontWeight: 600 }}> Orange marks the removed {removed.length === 1 ? 'row' : 'interval'} ({removed.join(', ')}).</Box>}
+        {!frame.frozen && pivot && <Box component="span" sx={{ color: orange, fontWeight: 600 }}> Orange marks the {pivot.length === 2 && names.includes(pivot[1]) ? 'side' : 'ray'} removed ({pivot}).</Box>}
         {directions && ' Dashed lines show directions only.'}
       </Typography>
     </Box>

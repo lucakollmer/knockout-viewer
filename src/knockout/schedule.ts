@@ -1,4 +1,4 @@
-export type Algorithm = 'Stage5' | 'BPG1' | 'SG1' | 'SPK1' | 'Old';
+export type Algorithm = 'Stage6L' | 'Stage6I' | 'Stage5' | 'BPG1' | 'SG1' | 'SPK1' | 'Old';
 export type Schedule = 'first' | 'last' | 'power' | 'round-robin' | 'random:713';
 export function schedules(algorithm: Algorithm): Schedule[] {
   if (algorithm === 'Old') return ['first', 'last'];
