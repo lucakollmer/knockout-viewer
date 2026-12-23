@@ -133,9 +133,11 @@ function AgeCalculation({ record }: { record: PlottedPair }) {
   return (
     <Box component="details" sx={{ fontSize: 13, lineHeight: 1.6 }}>
       <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main', py: 0.25 }}>
-        How Knockout gets age {record.age}
+        {record.ageSource ? 'Check age ' + record.age + ' in the quotient' : 'How Knockout gets age ' + record.age}
       </Box>
       <Box sx={{ py: 0.5 }}>
+        {record.ageSource === 'unit' && 'The TRAPS unit rule gives age 1. '}
+        {record.ageSource === 'mark' && 'The matching mark supplied age ' + record.age + ' before plotting. '}
         Write the two exponent relations and the grading row {tuple(grade)} in the invariant lattice
         basis {basis.map(tuple).join(', ')}.
       </Box>

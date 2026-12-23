@@ -4,10 +4,11 @@ import { Fans, type Input } from './fans';
 import { guard, type Frame, type Proposal } from './guard';
 import { Old, SPK1, referenceAvailable } from './compare';
 import type { Algorithm, Schedule } from './schedule';
+import { stage6i } from './stage6i';
 import { stage5 } from './stage5';
 
-export type Configuration = { input: Input; algorithm: Algorithm; schedule: Schedule };
-export type Command = { type: 'start'; config: Configuration; step?: number } | { type: 'seek'; step: number };
+export type Configuration = { input: Input; algorithm: Algorithm; schedule: Schedule; picks?: Record<number, string> };
+export type Command = { type: 'start'; config: Configuration; step?: number } | { type: 'seek'; step: number | 'traps' };
 export type Line = { id: string; vertex: number; direction: string[]; powers: string[] };
 export type State = {
   step: number;
@@ -39,6 +40,7 @@ export class LiveRun {
 
   private start() {
     const { algorithm, schedule } = this.config;
+    if (algorithm === 'Stage6I') return stage6i(this.fans, schedule, this.config.picks);
     if (algorithm === 'Stage5') return stage5(this.fans, schedule);
     if (algorithm === 'SPK1') return SPK1(this.fans, schedule);
     if (algorithm === 'Old') return Old(this.fans, schedule);
@@ -52,12 +54,13 @@ export class LiveRun {
     }));
   }
 
-  seek(target: number): State {
-    if (this.state && this.state.step > target) {
+  seek(target: number | 'traps'): State {
+    if (this.state && target !== 'traps' && this.state.step > target) {
       this.iterator = this.start();
       this.state = undefined;
     }
-    while (!this.state || (this.state.step < target && !this.state.frame.terminal)) {
+    while (!this.state || (!this.state.frame.terminal && (target === 'traps'
+      ? this.state.frame.split?.next[0]?.tier === 'unit' : this.state.step < target))) {
       const result = this.iterator.next();
       if (result.done) throw new Error('Missing final state.');
       const frame = result.value;
@@ -78,7 +81,7 @@ export class LiveRun {
     const { actions, columns } = this.state.history;
     return {
       ...this.state, ledger: this.state.ledger.slice(), powerHistory: this.state.powerHistory?.slice(),
-      history: { actions: actions.slice(), columns: columns.map(c => ({ id: c.id, changes: c.changes.slice() })) },
+      history: { actions: actions.slice(), columns: columns.map(c => ({ ...c, changes: c.changes.slice(), splits: c.splits?.slice() })) },
     };
   }
 }

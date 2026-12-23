@@ -11,6 +11,7 @@ import Diagram from './Diagram';
 import { stepLabel } from './history';
 import { plotState, type PlottedState } from './plot';
 import { PairDetails, PowerCheck, SharedPowers } from './PairDetails';
+import { MarkUpdate, NextMarks } from './Marks';
 import StrengthTable from './StrengthTable';
 import { type Algorithm, type Schedule, schedules } from './schedule';
 import type { Command, Line, Reply, State } from './run';
@@ -26,7 +27,7 @@ function count(n: number, label: string) { return n + ' ' + label + (n === 1 ? '
 function Totals({ state, algorithm }: { state: PlottedState; algorithm: Algorithm }) {
   const { cuts, ledger } = state;
   const points = new Set(ledger.map(p => p.point.join())).size;
-  if (algorithm !== 'Stage5') return <Typography variant="caption" color="text.secondary">
+  if (algorithm !== 'Stage5' && algorithm !== 'Stage6I') return <Typography variant="caption" color="text.secondary">
     {count(cuts, algorithm === 'SPK1' ? 'cancellation' : 'cut')} · {count(ledger.length, 'pair')} · {count(points, 'distinct point')}
   </Typography>;
   const boundary = ledger.filter(p => p.contact?.kind === 'boundary').length;
@@ -69,19 +70,33 @@ function StageGuide({ state }: { state: PlottedState }) {
 // made in this page always start from the new group's initial state.
 function bookmark(group: GroupRow) {
   const params = new URLSearchParams(location.search);
-  if (params.get('group') !== group.id || params.get('view') !== 'knockout') return { step: 0, order: 'first' as const };
+  const linked = params.get('group') === group.id && params.get('view') === 'knockout';
+  // Old Stage 5 links have a step/schedule but no algorithm field.
+  const legacy = linked && (params.get('algorithm') === 'Stage5'
+    || !params.has('algorithm') && (params.has('step') || params.has('schedule')));
+  const algorithm: Algorithm = !legacy && group.m === 1 && group.k === 1 ? 'Stage6I' : 'Stage5';
   const order = params.get('schedule') as Schedule;
   const step = Number(params.get('step'));
-  return { order: schedules('Stage5').includes(order) ? order : 'first' as const,
-    step: Number.isSafeInteger(step) && step > 0 ? step : 0 };
+  const picks: Record<number, string> = {};
+  if (linked && algorithm === 'Stage6I') {
+    for (const item of (params.get('picks') ?? '').split(',')) {
+      const m = /^([1-9]\d*)\.([CDE]\d+|CD|DE|EC)$/.exec(item);
+      if (m && Number.isSafeInteger(Number(m[1]))) picks[Number(m[1])] = m[2];
+    }
+  }
+  return { order: linked && schedules(algorithm).includes(order) ? order : 'first' as const,
+    algorithm, picks, step: linked && Number.isSafeInteger(step) && step > 0 ? step : 0 };
 }
 
 export default function Knockout({ group, active }: { group: GroupRow; active: boolean }) {
   const [initial] = useState(() => bookmark(group));
   const startStep = useRef(initial.step);
-  const [algorithm, setAlgorithm] = useState<Algorithm>('Stage5');
+  const [algorithm, setAlgorithm] = useState<Algorithm>(initial.algorithm);
   const [schedule, setSchedule] = useState<Schedule>(initial.order);
-  const stage = algorithm === 'Stage5';
+  const [picks, setPicks] = useState(initial.picks);
+  const split = algorithm === 'Stage6I';
+  const stage = algorithm === 'Stage5' || split;
+  const supported = group.m === 1 && group.k === 1;
   const [lines, setLines] = useState<Line[]>([]);
   const byId = useMemo(() => new Map(lines.map(line => [line.id, line])), [lines]);
   const [reference, setReference] = useState(false);
@@ -146,26 +161,40 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
         if (data.state.frame.terminal) setPlaying(false);
       }
     };
-    w.postMessage({ type: 'start', step: startStep.current, config: { input: group, algorithm, schedule } } satisfies Command);
+    w.postMessage({ type: 'start', step: startStep.current, config: { input: group, algorithm, schedule, picks } } satisfies Command);
     return () => { w.terminate(); worker.current = null; };
-  }, [group, algorithm, schedule, restart, clearDrag]);
+  }, [group, algorithm, schedule, restart, clearDrag, picks]);
 
   useEffect(() => {
     if (!active || !calculation || busy || playing || error) return;
     const url = new URL(location.href);
+    if (stage) url.searchParams.set('algorithm', algorithm);
+    else url.searchParams.delete('algorithm');
+    const list = Object.entries(picks).map(([step, id]) => step + '.' + id).join(',');
+    if (split && list) url.searchParams.set('picks', list);
+    else url.searchParams.delete('picks');
     if (stage && step) url.searchParams.set('step', String(step));
     else url.searchParams.delete('step');
     if (stage && schedule !== 'first') url.searchParams.set('schedule', schedule);
     else url.searchParams.delete('schedule');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
-  }, [active, calculation, busy, playing, error, stage, step, schedule]);
+  }, [active, calculation, busy, playing, error, stage, step, schedule, algorithm, split, picks]);
 
-  const seek = useCallback((target: number, auto = false) => {
+  const seek = useCallback((target: number | 'traps', auto = false) => {
     if (!worker.current) return;
     if (!auto) setPlaying(false);
     setBusy(true);
     worker.current.postMessage({ type: 'seek', step: target } satisfies Command);
   }, []);
+
+  const choose = (pivot: string) => {
+    if (state?.frame.split?.selected === pivot) return seek(step + 1);
+    // Replay the same prefix. A fork discards manual choices beyond it.
+    const prior = Object.fromEntries(Object.entries(picks).filter(([n]) => Number(n) <= step));
+    startStep.current = step + 1;
+    setPlaying(false);
+    setPicks({ ...prior, [step + 1]: pivot });
+  };
 
   const scrub = (target: number) => {
     const starting = pendingDrag.current === null;
@@ -205,9 +234,12 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             slotProps={{ select: { native: true } }}
             onChange={event => {
               const next = event.target.value as Algorithm;
+              startStep.current = 0;
+              setPicks({});
               setAlgorithm(next);
               if (!schedules(next).includes(schedule)) setSchedule('first');
             }}>
+            <option value="Stage6I" disabled={!supported}>Stage 6I · Split marks</option>
             <option value="Stage5">Stage 5 · Candidate</option>
             <option value="BPG1">BPG1 · Boundary guard</option>
             <option value="SG1">SG1 · Earlier guard</option>
@@ -215,7 +247,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
             {reference && <option value="Old">Dissertation reference</option>}
           </TextField>
           <TextField select size="small" label="Schedule" value={schedule} sx={{ flex: '1 1 166px', maxWidth: 180 }}
-            slotProps={{ select: { native: true } }} onChange={e => setSchedule(e.target.value as Schedule)}>
+            slotProps={{ select: { native: true } }} onChange={e => { startStep.current = 0; setPicks({}); setSchedule(e.target.value as Schedule); }}>
             {schedules(algorithm).map(value => <option value={value} key={value}>{orders[value]}</option>)}
           </TextField>
         </Box>
@@ -248,6 +280,13 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
           </Box>
         </Box>
       </Box>
+      {!supported && <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py: 0.75 }}>
+        Stage 6I covers (n, 1, 1) groups. The earlier algorithms are available for this presentation.
+      </Typography>}
+      {split && Object.keys(picks).length > 0 && <Box sx={{ ...horizontal, px: 1.5, ...divider }}>
+        <Typography variant="caption">Chosen pivots · {Object.entries(picks).map(([k,v]) => stepLabel(+k) + ' ' + v).join(', ')}</Typography>
+        <Button size="small" onClick={() => { startStep.current = 0; setPicks({}); }}>Clear choices</Button>
+      </Box>}
       {busy && showProgress && <Box sx={{ ...horizontal, px: 1.5 }}>
         <Typography variant="caption">{state ? 'Calculating steps…' : 'Building fans…'}</Typography>
         <LinearProgress sx={{ flex: 1 }} />
@@ -277,12 +316,19 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               </Typography>}
             </Box>
             <Totals state={state} algorithm={algorithm} />
-            {stage && <StageGuide state={state} />}
+            {algorithm === 'Stage5' && <StageGuide state={state} />}
+            {state.frame.split && <NextMarks split={state.frame.split} disabled={busy || !!error}
+              choose={choose} runUnits={() => seek('traps')} />}
           </Box>
           {stage && state.frame.phase && <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {state.frame.phase === 'unit' ? 'Unit' : 'Full'} cut · pivot strength {state.frame.pivotStrength}
           </Typography>}
-          <Typography variant="body2">{state.frame.detail}</Typography>
+          <Box sx={split && step ? { borderTop: 1, borderColor: 'divider', pt: 1 } : {}}>
+            {split && step > 0 && <Typography variant="body2" sx={{ fontWeight: 700 }}>
+              This cut · {state.frame.split?.cut?.pivot} · strength {state.frame.pivotStrength}
+            </Typography>}
+            <Typography variant="body2">{state.frame.detail}</Typography>
+          </Box>
           {state.frame.changes && <Box sx={{ border: 1, borderRadius: 1, borderColor: 'divider' }}>
             {state.frame.changes.map(row => <Box key={row.name} sx={{ ...horizontal, gap: 0.5, justifyContent: 'space-between', px: 1, py: 0.6,
               '& + &': { borderTop: 1, borderColor: 'divider' } }}>
@@ -302,11 +348,11 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               outside={state.frame.comparison.outside ?? state.frame.kind === 'exchange'} />
           </Box>}
           {state.frame.checks?.map((check, i) => <PowerCheck key={step + '-' + i} number={i + 1} check={check} lines={byId} group={group} />)}
-          {stage && <Typography variant="caption" color="text.secondary">
+          {algorithm === 'Stage5' && <Typography variant="caption" color="text.secondary">
             Interval bound · {state.frame.remaining}
             {!terminal && (state.frame.nextPhase === 'unit' ? ' · Next cut uses the unit rule' : ' · Next cut uses the full rule')}
           </Typography>}
-          {!!state.frame.choices?.length && <Typography variant="caption" color="text.secondary">
+          {!split && !!state.frame.choices?.length && <Typography variant="caption" color="text.secondary">
             {stage ? 'Eligible next pivots' : 'Eligible pivots'} · {state.frame.choices.join(', ')}
           </Typography>}
           {state.frame.blocked?.map(note => <Typography key={note} variant="body2">{note}</Typography>)}
@@ -319,7 +365,8 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
               </Box>) : <Typography variant="body2" color="text.secondary">No new pairs</Typography>}
           </Box>}
           <Typography variant="caption" color="text.secondary">
-            {stage ? 'Step Two research candidate. Step Three is separate. A contact need not represent an elementary contraction.'
+            {split ? 'Stage 6I · Step Two research candidate. Boundary occurrences follow the numerical convention.'
+              : stage ? 'Step Two research candidate. Step Three is separate. A contact need not represent an elementary contraction.'
               : algorithm === 'Old' ? 'Dissertation reference.' : 'Research candidate. A final state means no further move is available.'}
           </Typography>
         </Stack>
@@ -336,6 +383,7 @@ export default function Knockout({ group, active }: { group: GroupRow; active: b
           </Box> : <Typography variant="body2" color="text.secondary">
             {step ? 'No new contacts' : terminal ? 'No eligible cuts' : 'Select Next to make the first cut.'}
           </Typography>}
+          {state.frame.split && <MarkUpdate split={state.frame.split} />}
         </Box>}
       </Box>}
       {state && <Box sx={{ '& > details': { borderTop: 1, borderColor: 'divider' },

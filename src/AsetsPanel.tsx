@@ -193,6 +193,8 @@ export default function AsetsPanel({ selected }: { selected: GroupRow | null }) 
       url.searchParams.delete('group');
       url.searchParams.delete('step');
       url.searchParams.delete('schedule');
+      url.searchParams.delete('algorithm');
+      url.searchParams.delete('picks');
     }
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   }, [knockout, selected?.id]);

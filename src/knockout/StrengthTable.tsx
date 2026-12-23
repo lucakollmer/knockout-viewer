@@ -5,6 +5,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 import { carriedBy, changeAt, stepLabel, type Column, type PowerRow, type StrengthHistory } from './history';
+import { MarkDetails, splitAt, splitLabel } from './Marks';
 import type { Line } from './run';
 
 const stepWidth = 100, overscan = 3;
@@ -72,7 +73,8 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
   const last = actions.length - 1;
   const [show, setShow] = useState(true);
   const [focus, setFocus] = useState<{ column: number; step: number }>();
-  const decorated = show && powers !== undefined;
+  const marked = columns.some(c => c.splits);
+  const decorated = show && (powers !== undefined || marked);
   const height = decorated ? 50 : 35;
   const selected = focus && Math.min(last, focus.step);
   const selectedLine = focus && lines.get(columns[focus.column]?.id);
@@ -101,7 +103,7 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
 
   // Keep the header and step labels pinned. For large fans, mount just the
   // nearby rows and columns. Spacer cells keep the scroll extent unchanged.
-  const width = columns[0]?.id.includes(' · ') ? 96 : decorated ? 76 : 68;
+  const width = columns[0]?.id.includes(' · ') ? 96 : decorated ? (marked ? 100 : 76) : 68;
   const firstCol = Math.max(0, Math.floor(window.left / width) - overscan);
   const endCol = Math.min(columns.length, Math.ceil((window.left + window.width) / width) + overscan);
   const visible = columns.slice(firstCol, endCol);
@@ -117,10 +119,15 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
     <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, alignItems: 'center', px: 1.5, py: 0.75 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>Strength history</Typography>
+        {marked && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
+          onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Split marks</Typography>} />}
         {powers && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
           onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Carried powers</Typography>} />}
         <Typography variant="caption" color="text.secondary">Changes in bold · — no strength</Typography>
-        {decorated && <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+        {decorated && marked && <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 1.5, pb: 1 }}>
+        Left | right below a strength shows each unpaid split. Select a ray cell for its target height, age and initial split.
+      </Typography>}
+      {decorated && powers && <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
           Matching circles mark the two rays in each check. Powers below a strength or dash remain after the cut.
           Select a ray cell to see what carries over.
         </Typography>}
@@ -178,7 +185,12 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
                   const picked = focus?.column === column && selected === step;
                   return <td key={c.id} aria-colindex={firstCol + j + 2} data-inactive={value === null || undefined}
                     data-changed={(step > 0 && step === since) || undefined} title={c.id + ' · ' + (value ?? 'inactive')}>
-                    {line && powers ? <RayCell line={line} row={powers[step]} column={column} step={step} value={value}
+                    {line && marked && value !== null ? <button aria-pressed={picked}
+                      aria-label={c.id + ' · ' + stepLabel(step) + ' · strength ' + value + ' · show split'}
+                      onClick={() => setFocus(picked ? undefined : { column, step })}>
+                      <span className="value">{value}</span>
+                      <span className="powers">{splitLabel(splitAt(c, step))}</span>
+                    </button> : line && powers ? <RayCell line={line} row={powers[step]} column={column} step={step} value={value}
                       selected={picked} select={() => setFocus(picked ? undefined : { column, step })} />
                       : <span className="value" style={decorated ? { paddingBottom: 20 } : undefined}>{value ?? '—'}</span>}
                   </td>;
@@ -190,7 +202,10 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
           </tbody>
         </table>
       </Box>
-      {decorated && focus && selectedLine && selected !== undefined && <RayDetails line={selectedLine}
+      {decorated && focus && selected !== undefined && marked && columns[focus.column]?.splits &&
+        <MarkDetails column={columns[focus.column]} step={selected} active={changeAt(columns[focus.column], selected)[1] !== null}
+          close={() => setFocus(undefined)} />}
+      {decorated && powers && focus && selectedLine && selected !== undefined && <RayDetails line={selectedLine}
         row={powers[selected]} lines={lines} columns={columns} column={focus.column} step={selected} close={() => setFocus(undefined)} />}
     </Box>
   );

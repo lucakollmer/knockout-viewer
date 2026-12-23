@@ -105,7 +105,7 @@ export default function Diagram({ group, lines, state }: { group: GroupRow; line
           <text key={i} x={x} y={y} textAnchor="middle" fill={palette.text.secondary} style={label} fontSize="21">{names[i]}</text>)}
       </Box>
       <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 1.5, py: 1, textAlign: 'center' }}>
-        Numbers show quotient age. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step’s fronts and {frame.nextPhase ? 'contacts' : 'recorded pairs'}.
+        Numbers show {frame.split ? 'Knockout age' : 'quotient age'}. <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>Blue</Box> marks this step’s fronts and {frame.nextPhase || frame.split ? 'contacts' : 'recorded pairs'}.
         {pivot && <Box component="span" sx={{ color: orange, fontWeight: 600 }}> Orange marks the {pivot.length === 2 && names.includes(pivot[1]) ? 'side' : 'ray'} removed ({pivot}).</Box>}
         {directions && ' Dashed lines show directions only.'}
       </Typography>
