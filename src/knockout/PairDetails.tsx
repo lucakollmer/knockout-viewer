@@ -137,6 +137,7 @@ function AgeCalculation({ record }: { record: PlottedPair }) {
       </Box>
       <Box sx={{ py: 0.5 }}>
         {record.ageSource === 'unit' && 'The TRAPS unit rule gives age 1. '}
+        {record.ageSource === 'edge' && 'The original ray gives the primitive endpoint age before plotting. '}
         {record.ageSource === 'mark' && 'The matching mark supplied age ' + record.age + ' before plotting. '}
         Write the two exponent relations and the grading row {tuple(grade)} in the invariant lattice
         basis {basis.map(tuple).join(', ')}.
@@ -170,9 +171,9 @@ export function PairDetails({ record, lines, group, showPowers }: {
       {record.contact && <Typography component="div" variant="caption" color="text.secondary">
         <strong>{record.seenAt === undefined ? 'New point'
           : record.seenAt === record.step ? 'Same point on this cut'
-          : 'First seen at ' + stepLabel(record.seenAt)}</strong> · {contactLabel(record.contact)}
+          : 'First seen at ' + stepLabel(record.seenAt)}</strong> · {record.ageSource === 'edge' ? 'Original endpoint · no cut' : contactLabel(record.contact)}
       </Typography>}
-      {showPowers && (record.pair.length === 3
+      {showPowers && record.pair.length >= 2 && (record.pair.length === 3
         ? <Box component="details" sx={{ fontSize: 13 }}>
             <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main', py: 0.25 }}>All three shared powers</Box>
             {record.contact?.sectors.map(s => <SharedPowers key={s.pair.join()} pair={s.pair} lines={lines} group={group} />)}

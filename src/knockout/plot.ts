@@ -25,6 +25,11 @@ export function plotState(state: State, input: Input) {
     if (seenAt === undefined) first.set(key, p.step);
     return { ...p, point, seenAt };
   });
-  return { ...state, ledger, frame: { ...state.frame, fresh: ledger.slice(ledger.length - state.frame.fresh.length) } };
+  // Reading a zero-width endpoint never becomes a cut or another receipt.
+  const frozen = state.frame.frozen;
+  const observed: PlottedPair[] = (frozen?.extra ?? []).map(p => ({
+    ...p, point: displayPoint(p, input), step: frozen!.stop!,
+  }));
+  return { ...state, ledger, observed, frame: { ...state.frame, fresh: ledger.slice(ledger.length - state.frame.fresh.length) } };
 }
 export type PlottedState = ReturnType<typeof plotState>;

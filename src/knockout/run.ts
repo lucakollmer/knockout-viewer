@@ -4,6 +4,7 @@ import { Fans, type Input } from './fans';
 import { guard, type Frame, type Proposal } from './guard';
 import { Old, SPK1, referenceAvailable } from './compare';
 import type { Algorithm, Schedule } from './schedule';
+import { frozen } from './frozen';
 import { stage6i } from './stage6i';
 import { stage5 } from './stage5';
 
@@ -40,6 +41,7 @@ export class LiveRun {
 
   private start() {
     const { algorithm, schedule } = this.config;
+    if (algorithm === 'Stage6L') return frozen(this.fans, schedule, this.config.picks);
     if (algorithm === 'Stage6I') return stage6i(this.fans, schedule, this.config.picks);
     if (algorithm === 'Stage5') return stage5(this.fans, schedule);
     if (algorithm === 'SPK1') return SPK1(this.fans, schedule);
@@ -60,7 +62,7 @@ export class LiveRun {
       this.state = undefined;
     }
     while (!this.state || (!this.state.frame.terminal && (target === 'traps'
-      ? this.state.frame.split?.next[0]?.tier === 'unit' : this.state.step < target))) {
+      ? (this.state.frame.frozen ? this.state.frame.frozen.stop === undefined : this.state.frame.split?.next[0]?.tier === 'unit') : this.state.step < target))) {
       const result = this.iterator.next();
       if (result.done) throw new Error('Missing final state.');
       const frame = result.value;

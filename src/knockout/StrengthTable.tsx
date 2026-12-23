@@ -65,7 +65,8 @@ function RayDetails({ line, row, lines, columns, column, step, close }: {
   </Box>;
 }
 
-export default function StrengthTable({ history, powers, lines, seek, disabled, active }: {
+export default function StrengthTable({ frozen, history, powers, lines, seek, disabled, active }: {
+  frozen?: import('./frozen').FrozenState;
   history: StrengthHistory; seek: (step: number) => void; disabled: boolean; active: boolean;
   powers?: PowerRow[]; lines: Map<string, Line>;
 }) {
@@ -74,7 +75,8 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
   const [show, setShow] = useState(true);
   const [focus, setFocus] = useState<{ column: number; step: number }>();
   const marked = columns.some(c => c.splits);
-  const decorated = show && (powers !== undefined || marked);
+  const decorated = show && (powers !== undefined || marked || !!frozen);
+  const cards = new Map(frozen?.cards.map(c => [c.id,c]));
   const height = decorated ? 50 : 35;
   const selected = focus && Math.min(last, focus.step);
   const selectedLine = focus && lines.get(columns[focus.column]?.id);
@@ -119,11 +121,17 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
     <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, alignItems: 'center', px: 1.5, py: 0.75 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>Strength history</Typography>
+        {frozen && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
+          onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Fixed counters</Typography>} />}
         {marked && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
           onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Split marks</Typography>} />}
         {powers && <FormControlLabel sx={{ mr: 0 }} control={<Checkbox size="small" checked={show}
           onChange={(_, checked) => setShow(checked)} />} label={<Typography variant="caption">Carried powers</Typography>} />}
-        <Typography variant="caption" color="text.secondary">Changes in bold · — no strength</Typography>
+        <Typography variant="caption" color="text.secondary">Changes in bold · — {frozen ? 'retired' : 'no strength'}</Typography>
+        {frozen && <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+          Numbers are TRAPS strengths. After the first interval cut, live means the row survives. Strengths are no longer used.
+          {decorated && ' The lower line gives the original counters t | b. Select a step label to revisit its arithmetic.'}
+        </Typography>}
         {decorated && marked && <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 1.5, pb: 1 }}>
         Left | right below a strength shows each unpaid split. Select a ray cell for its target height, age and initial split.
       </Typography>}
@@ -182,10 +190,14 @@ export default function StrengthTable({ history, powers, lines, seek, disabled, 
                   const [since, value] = changeAt(c, step);
                   const column = firstCol + j;
                   const line = decorated && lines.get(c.id);
+                  const card = cards.get(c.id);
                   const picked = focus?.column === column && selected === step;
                   return <td key={c.id} aria-colindex={firstCol + j + 2} data-inactive={value === null || undefined}
                     data-changed={(step > 0 && step === since) || undefined} title={c.id + ' · ' + (value ?? 'inactive')}>
-                    {line && marked && value !== null ? <button aria-pressed={picked}
+                    {decorated && card && value !== null ? <>
+                      <span className="value">{value}</span>
+                      <span className="powers">{String(card.t)} | {String(card.b)}</span>
+                    </> : line && marked && value !== null ? <button aria-pressed={picked}
                       aria-label={c.id + ' · ' + stepLabel(step) + ' · strength ' + value + ' · show split'}
                       onClick={() => setFocus(picked ? undefined : { column, step })}>
                       <span className="value">{value}</span>

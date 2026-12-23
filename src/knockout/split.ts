@@ -26,6 +26,12 @@ function walk(word: bigint[]) {
 // Compute Step One cards directly from the viewer's integer strength
 // words. No Number products, coordinate lookup or table of contacts.
 export function splitFans(fans: Fans) {
+  return originalRows(fans).map(rows => rows.map(({ card, c, T, W, x, y, z }) =>
+    prepare(card, c, T, W, x, y, z)));
+}
+
+// Both versions use the very same initial words, including empty ones.
+export function originalRows(fans: Fans) {
   const words = fans.fans.map(rows => rows.slice(1, -1).map(row => row.strength));
   const left = words.map(walk), right = words.map(w => walk(w.slice().reverse()));
   const common = left.map(w => w.determinant).reduce(gcd);
@@ -38,18 +44,19 @@ export function splitFans(fans: Fans) {
     const M = index[j], N = index[k], W = N * left[j].determinant;
     const p = M === 1n ? 0n : inverse(N, M), q = exact(1n - p * N, M);
     const a = left[i], b = right[i];
-    const seed = (pos: number) => {
+    const bases = [0, 1].map(pos => {
       const rev = word.length + 1 - pos;
-      return mod(p * (b.t[rev] * sides[i] - b.q[rev] * y)
-        + q * (a.t[pos] * sides[k] - a.q[pos] * z), x);
-    };
-    let G = seed(0), T = seed(1);
+      return [b.t[rev] * sides[i] - b.q[rev] * y, a.t[pos] * sides[k] - a.q[pos] * z];
+    });
+    let [G,T] = bases.map(([right,left]) => mod(p*right + q*left, x));
+    const origin = { M, N, p, q, bases, det: a.determinant, common, G, T,
+      opposite: index[i], nextDet: left[j].determinant };
     const d = exact(z - M * G, x);
     const e = exact(N * (b.determinant * T - b.t[word.length] * G) - y, x);
     return word.map((c, pos) => {
       const t = M * a.t[pos + 1], u = N * b.t[word.length - pos];
       const card = { t, b: u, P: t - M * a.t[pos], Q: N * b.t[word.length - pos + 1] - u, d, e };
-      const split = prepare(card, c, T, W, x, y, z);
+      const split = { card, c, T, W, x, y, z, origin };
       [G, T] = [T, c * T - G];
       return split;
     });

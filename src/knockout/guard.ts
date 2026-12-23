@@ -5,8 +5,9 @@ import { type Fans, type Front } from './fans';
 import { Response } from './response';
 import { type Schedule, seededChoice } from './schedule';
 
-export type Proposal = { pair: string[]; degree: DegreeCertificate; age: string; ageSource?: 'unit' | 'mark'; contact?: Contact };
+export type Proposal = { pair: string[]; degree: DegreeCertificate; age: string; ageSource?: 'unit' | 'mark' | 'edge'; contact?: Contact };
 export type Frame = {
+  frozen?: import('./frozen').FrozenState;
   split?: import('./splitCycle').SplitFrame;
   kind: 'initial' | 'cut' | 'exchange' | 'cancel';
   title: string;
