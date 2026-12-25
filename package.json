@@ -8,8 +8,8 @@
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "build": "npm run test && npm run typecheck && node scripts/write-deployment.mjs && vite build",
-    "deploy": "npm run build && wrangler deploy"
+    "build": "npm run test && npm run typecheck && node scripts/write-deployment.mjs && vite build && node scripts/readback-name.mjs",
+    "deploy": "node scripts/deploy-benchmark-readback.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
