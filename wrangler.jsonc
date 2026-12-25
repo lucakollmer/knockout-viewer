@@ -3,7 +3,7 @@
   "name": "knockout-viewer",
   "main": "./worker/index.js",
   "compatibility_date": "2026-08-26",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": true,
   "assets": {
     "directory": "./dist",
